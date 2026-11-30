@@ -116,15 +116,15 @@
     <!-- 2. SECCION INICIO / HOME -->
     <div id="sec-inicio" class="container hidden">
       <div id="inicio-personal">
-        <div class="stats">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin:8px 0 6px 0;padding:6px 10px;background:#eff6ff;border-radius:8px;border:1px solid #bfdbfe;"><span style="font-size:12px;font-weight:bold;color:#1e3a8a;">📊 Resumen por Turno:</span><select id="filtro-turno-resumen" style="padding:4px 8px;border-radius:6px;border:1px solid #93c5fd;font-weight:bold;font-size:12px;color:#0f172a;background:#fff;"><option value="Mañana">☀️ Mañana (Sec. A-C)</option><option value="Tarde">🌤️ Tarde (Sec. D-F)</option></select></div><div class="stats" style="grid-template-columns:repeat(3,1fr);">
           <div class="stat-box"><div>Puntuales</div><div id="cont-puntual" class="stat-num">0</div></div>
-          <div class="stat-box tarde"><div>Tardanzas</div><div id="cont-tardanza" class="stat-num">0</div></div>
+          <div class="stat-box tarde"><div>Tardanzas</div><div id="cont-tardanza" class="stat-num">0</div></div><div class="stat-box" style="border-color:#fca5a5;background:#fef2f2;"><div style="color:#991b1b;">Faltas</div><div id="cont-falta" class="stat-num" style="color:#dc2626;">0</div></div>
         </div>
 
         <div class="card">
           <h3 style="color:#0033CC;">Registros Recientes</h3>
           <div id="caja-exportar-excel" style="background:#f0fdf4;border:1px solid #86efac;border-radius:10px;padding:12px;margin:10px 0;">
-            <div style="font-size:12px;font-weight:bold;color:#166534;margin-bottom:8px;">📊 Exportar Asistencia a Excel (Orden A-Z y Filtros)</div>
+            <div style="font-size:12px;font-weight:bold;color:#166534;margin-bottom:8px;">📊 Exportar Asistencia a Excel (Orden A-Z y Filtros)</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;"><input type="date" id="filtro-fecha-ast" style="padding:7px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px;"><button type="button" id="btn-ver-todos-ast" style="padding:7px 10px;background:#1e3a8a;color:#fff;border:none;border-radius:6px;font-size:12px;font-weight:bold;">Todos</button><input type="text" id="buscador-admin-ast" placeholder="🔍 Buscar alumno, DNI o salón..." style="flex:1;min-width:140px;padding:7px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px;"></div>
             <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
               <input type="date" id="filtro-excel-fecha" style="flex:1;min-width:130px;margin:0;padding:8px;font-size:13px;" title="Filtrar por día">
               <input type="text" id="filtro-excel-grado" placeholder="Grado (opcional, ej. 3° A)" style="flex:1;min-width:140px;margin:0;padding:8px;font-size:13px;">
@@ -931,22 +931,6 @@ async function eliminarRegistro(id) {
     return (new Date().getHours() >= 12) ? 'Tarde' : 'Mañana';
   }
 
-  function prepararEncabezados(tabla) {
-    const trHead = tabla.querySelector('thead tr');
-    if (!trHead || trHead.dataset.neonListo === '1') return;
-    const admin = esAdministrador();
-    trHead.innerHTML =
-      '<th>Fecha</th>' +
-      '<th>Entrada</th>' +
-      '<th>Salida</th>' +
-      '<th>Código</th>' +
-      '<th>Estudiante</th>' +
-      '<th>Grado</th>' +
-      '<th>Estado</th>' +
-      (admin ? '<th id="col-accion-admin">Acción</th>' : '');
-    trHead.dataset.neonListo = '1';
-  }
-
   window.eliminarRegistroAdmin = async function(id, tipo, btn) {
     if (!esAdministrador()) return;
     const msg = tipo === 'salida'
@@ -975,66 +959,6 @@ async function eliminarRegistro(id) {
     }
   };
 
-  function crearPanelResumenYFiltros(tabla) {
-    if (document.getElementById('panel-resumen-faltas')) return;
-    const turnoDefecto = (new Date().getHours() >= 12) ? 'Tarde' : 'Mañana';
-
-    const resumenBox = document.createElement('div');
-    resumenBox.id = 'panel-resumen-faltas';
-    resumenBox.style.cssText = 'margin:10px 0;background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;padding:10px;';
-    resumenBox.innerHTML =
-      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
-        '<span style="font-weight:bold;color:#1e3a8a;font-size:14px;">📊 Resumen por Turno</span>' +
-        '<select id="filtro-turno-resumen" style="padding:5px 10px;border:1px solid #94a3b8;border-radius:6px;font-weight:bold;font-size:13px;background:#f8fafc;color:#0f172a;">' +
-          '<option value="Mañana" ' + (turnoDefecto === 'Mañana' ? 'selected' : '') + '>☀️ Mañana (Sec. A-C)</option>' +
-          '<option value="Tarde" ' + (turnoDefecto === 'Tarde' ? 'selected' : '') + '>🌤️ Tarde (Sec. D-F)</option>' +
-        '</select>' +
-      '</div>' +
-      '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center;">' +
-        '<div style="background:#dcfce7;border:1px solid #86efac;border-radius:8px;padding:8px;">' +
-          '<div style="font-size:11px;color:#166534;font-weight:bold;">PUNTUALES</div>' +
-          '<div id="cnt-puntuales-neon" style="font-size:22px;font-weight:900;color:#15803d;">0</div>' +
-        '</div>' +
-        '<div style="background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;padding:8px;">' +
-          '<div style="font-size:11px;color:#92400e;font-weight:bold;">TARDANZAS</div>' +
-          '<div id="cnt-tardanzas-neon" style="font-size:22px;font-weight:900;color:#b45309;">0</div>' +
-        '</div>' +
-        '<div style="background:#fee2e2;border:1px solid #fca5a5;border-radius:8px;padding:8px;">' +
-          '<div style="font-size:11px;color:#991b1b;font-weight:bold;">FALTAS</div>' +
-          '<div id="cnt-faltas-neon" style="font-size:22px;font-weight:900;color:#dc2626;">0</div>' +
-        '</div>' +
-      '</div>' +
-      '<div id="subtexto-esperados-neon" style="text-align:right;font-size:11px;color:#64748b;margin-top:5px;">Cargando conteo...</div>';
-
-    const panel = document.createElement('div');
-    panel.id = 'panel-filtros-neon';
-    panel.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:center;background:#f1f5f9;padding:8px;border-radius:8px;';
-    panel.innerHTML =
-      '<input type="date" id="filtro-fecha-ast" style="padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:14px;background:#fff;color:#0f172a;">' +
-      '<button type="button" id="btn-ver-todos-ast" style="padding:7px 12px;border:none;border-radius:6px;background:#1e3a8a;color:#fff;font-size:13px;font-weight:bold;cursor:pointer;">Ver Todo</button>' +
-      '<input type="text" id="buscador-admin-ast" placeholder="🔍 Buscar alumno, DNI o salón..." style="flex:1;min-width:150px;padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:14px;">' +
-      '<span id="contador-registros-ast" style="font-size:12px;font-weight:bold;color:#334155;"></span>';
-
-    tabla.parentNode.insertBefore(resumenBox, tabla);
-    tabla.parentNode.insertBefore(panel, tabla);
-
-    document.getElementById('filtro-turno-resumen').addEventListener('change', () => {
-      actualizarContadoresNeon();
-      renderizarTablaFiltrada();
-    });
-    document.getElementById('filtro-fecha-ast').addEventListener('change', () => {
-      actualizarContadoresNeon();
-      renderizarTablaFiltrada();
-    });
-    document.getElementById('buscador-admin-ast').addEventListener('input', renderizarTablaFiltrada);
-    document.getElementById('btn-ver-todos-ast').addEventListener('click', () => {
-      document.getElementById('filtro-fecha-ast').value = '';
-      document.getElementById('buscador-admin-ast').value = '';
-      actualizarContadoresNeon();
-      renderizarTablaFiltrada();
-    });
-  }
-
   async function actualizarContadoresNeon() {
     const fechaSel = (document.getElementById('filtro-fecha-ast')?.value || '').trim();
     const turnoSel = obtenerTurnoActual();
@@ -1042,22 +966,23 @@ async function eliminarRegistro(id) {
       const res = await fetch(API_BASE + '/api/resumen-asistencia?fecha=' + encodeURIComponent(fechaSel) + '&turno=' + encodeURIComponent(turnoSel));
       const d = await res.json();
       if (!d.ok) return;
-      document.getElementById('cnt-puntuales-neon').textContent = d.puntuales;
-      document.getElementById('cnt-tardanzas-neon').textContent = d.tardanzas;
-      document.getElementById('cnt-faltas-neon').textContent = d.faltas;
-      document.getElementById('subtexto-esperados-neon').textContent =
-        'Fecha: ' + d.fecha + ' | Turno ' + d.turno + ' | Esperados: ' + d.total_esperado + ' alumnos';
+      const elP = document.getElementById('cont-puntual');
+      const elT = document.getElementById('cont-tardanza');
+      const elF = document.getElementById('cont-falta');
+      if (elP) elP.textContent = d.puntuales;
+      if (elT) elT.textContent = d.tardanzas;
+      if (elF) elF.textContent = d.faltas;
     } catch (e) {}
   }
 
   function renderizarTablaFiltrada() {
-    const tabla = document.querySelector('table');
-    if (!tabla) return;
-    prepararEncabezados(tabla);
-    const tbody = tabla.querySelector('tbody');
+    const tbody = document.getElementById('tabla-asistencia');
     if (!tbody) return;
 
     const admin = esAdministrador();
+    const thAccion = document.getElementById('col-accion-admin');
+    if (thAccion) thAccion.style.display = admin ? '' : 'none';
+
     const fechaSel = (document.getElementById('filtro-fecha-ast')?.value || '').trim();
     const textoSel = (document.getElementById('buscador-admin-ast')?.value || '').toLowerCase().trim();
 
@@ -1066,9 +991,6 @@ async function eliminarRegistro(id) {
       const textoFila = (r.fecha + ' ' + r.hora + ' ' + r.hora_salida + ' ' + r.codigo + ' ' + r.nombre + ' ' + r.grado + ' ' + r.estado).toLowerCase();
       return okFecha && (!textoSel || textoFila.includes(textoSel));
     });
-
-    const contador = document.getElementById('contador-registros-ast');
-    if (contador) contador.textContent = 'Mostrando: ' + filtrados.length + ' de ' + registrosCache.length;
 
     tbody.innerHTML = '';
     if (filtrados.length === 0) {
@@ -1102,11 +1024,7 @@ async function eliminarRegistro(id) {
   }
 
   window.sincronizarDesdeNeon = async function() {
-    const tabla = document.querySelector('table');
-    if (!tabla) return;
-    crearPanelResumenYFiltros(tabla);
     await actualizarContadoresNeon();
-
     try {
       const res = await fetch(API_BASE + '/api/asistencias');
       const data = await res.json();
@@ -1117,8 +1035,26 @@ async function eliminarRegistro(id) {
     } catch (e) {}
   };
 
-  document.addEventListener('DOMContentLoaded', () => setTimeout(window.sincronizarDesdeNeon, 500));
-  setInterval(window.sincronizarDesdeNeon, 8000);
+  document.addEventListener('DOMContentLoaded', () => {
+    const selTurno = document.getElementById('filtro-turno-resumen');
+    if (selTurno) {
+      selTurno.value = (new Date().getHours() >= 12) ? 'Tarde' : 'Mañana';
+      selTurno.addEventListener('change', () => { actualizarContadoresNeon(); renderizarTablaFiltrada(); });
+    }
+    const fFecha = document.getElementById('filtro-fecha-ast');
+    if (fFecha) fFecha.addEventListener('change', () => { actualizarContadoresNeon(); renderizarTablaFiltrada(); });
+    const fBusc = document.getElementById('buscador-admin-ast');
+    if (fBusc) fBusc.addEventListener('input', renderizarTablaFiltrada);
+    const bTodos = document.getElementById('btn-ver-todos-ast');
+    if (bTodos) bTodos.addEventListener('click', () => {
+      if (fFecha) fFecha.value = '';
+      if (fBusc) fBusc.value = '';
+      actualizarContadoresNeon();
+      renderizarTablaFiltrada();
+    });
+    setTimeout(window.sincronizarDesdeNeon, 500);
+  });
+  setInterval(window.sincronizarDesdeNeon, 7000);
 })();
 </script>
 </body></html>
