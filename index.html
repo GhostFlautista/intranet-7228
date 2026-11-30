@@ -124,7 +124,7 @@
         <div class="card">
           <h3 style="color:#0033CC;">Registros Recientes</h3>
           <div id="caja-exportar-excel" style="background:#f0fdf4;border:1px solid #86efac;border-radius:10px;padding:12px;margin:10px 0;">
-            <div style="font-size:12px;font-weight:bold;color:#166534;margin-bottom:8px;">📊 Exportar Asistencia a Excel (Orden A-Z y Filtros)</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;"><input type="date" id="filtro-fecha-ast" style="padding:7px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px;"><button type="button" id="btn-ver-todos-ast" style="padding:7px 10px;background:#1e3a8a;color:#fff;border:none;border-radius:6px;font-size:12px;font-weight:bold;">Todos</button><input type="text" id="buscador-admin-ast" placeholder="🔍 Buscar alumno, DNI o salón..." style="flex:1;min-width:140px;padding:7px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px;"></div>
+            <div style="font-size:12px;font-weight:bold;color:#166534;margin-bottom:8px;">📊 Exportar Asistencia a Excel (Orden A-Z y Filtros)</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;"><input type="date" id="filtro-fecha-ast" style="width:auto !important;height:36px;padding:0 8px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px;margin:0;"><button type="button" id="btn-ver-todos-ast" style="width:auto !important;min-width:78px;height:36px;padding:0 14px;background:#1e3a8a;color:#fff;border:none;border-radius:6px;font-size:13px;font-weight:bold;margin:0;">Todos</button><input type="text" id="buscador-admin-ast" placeholder="🔍 Buscar alumno, DNI o salón..." style="flex:1;min-width:140px;padding:7px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px;"></div>
             <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
               <input type="date" id="filtro-excel-fecha" style="flex:1;min-width:130px;margin:0;padding:8px;font-size:13px;" title="Filtrar por día">
               <input type="text" id="filtro-excel-grado" placeholder="Grado (opcional, ej. 3° A)" style="flex:1;min-width:140px;margin:0;padding:8px;font-size:13px;">
@@ -1052,7 +1052,9 @@ async function eliminarRegistro(id) {
       actualizarContadoresNeon();
       renderizarTablaFiltrada();
     });
-    setTimeout(window.sincronizarDesdeNeon, 500);
+    window.sincronizarDesdeNeon();
+    setTimeout(window.sincronizarDesdeNeon, 1200);
+    setTimeout(window.sincronizarDesdeNeon, 3000);
   });
   setInterval(window.sincronizarDesdeNeon, 7000);
 })();
