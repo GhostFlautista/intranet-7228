@@ -134,7 +134,7 @@
           </div>
           <div style="overflow-x:auto;">
             <table>
-<thead><tr><th>Hora</th><th>Código</th><th>Estudiante</th><th>Grado</th><th>Estado</th><th id="col-accion-admin" style="display:none;">Acción</th></tr></thead>
+<thead><tr><th id="col-fecha-ast">Fecha</th><th>Hora</th><th>Código</th><th>Estudiante</th><th>Grado</th><th>Estado</th><th id="col-accion-admin" style="display:none;">Acción</th></tr></thead>
 <tbody id="tabla-asistencia"></tbody>
 </table>
 </div>
@@ -145,7 +145,7 @@
 <h3 style="color:#0033CC;">Asistencia de mi Hijo(a)</h3>
 <div style="overflow-x:auto;">
 <table>
-<thead><tr><th>Fecha</th><th>Hora</th><th>Estudiante</th><th>Grado</th><th>Estado</th><th id="col-accion-admin" style="display:none;">Acción</th></tr></thead>
+<thead><tr><th>Fecha</th><th>Hora</th><th>Estudiante</th><th>Grado</th><th>Estado</th></tr></thead>
 <tbody id="tabla-padre"></tbody>
 </table>
 </div>
@@ -912,11 +912,14 @@ async function eliminarRegistro(id) {
 
 </script>
 
+
 <script>
 (function() {
   const API_BASE = window.location.origin.startsWith('http') && !window.location.origin.includes('localhost')
     ? ''
     : 'https://onrender.com';
+
+  let registrosCache = [];
 
   function esAdministrador() {
     const u = (localStorage.getItem('usuario') || localStorage.getItem('user') || sessionStorage.getItem('usuario') || '').trim();
@@ -924,36 +927,53 @@ async function eliminarRegistro(id) {
   }
 
   window.eliminarRegistroAdmin = async function(id, btn) {
-    if (!esAdministrador()) {
-      alert('Solo el administrador MikeSanchez puede eliminar registros.');
-      return;
-    }
-    if (!confirm('¿Eliminar este registro de asistencia de la base de datos?')) return;
-
+    if (!esAdministrador()) return;
+    if (!confirm('¿Eliminar este registro permanentemente de Neon?')) return;
     btn.disabled = true;
     btn.textContent = '⏳';
-
     try {
-      const res = await fetch(`${API_BASE}/api/asistencia/${id}?solicitante=MikeSanchez`, {
-        method: 'DELETE'
-      });
+      const res = await fetch(`${API_BASE}/api/asistencia/${id}?solicitante=MikeSanchez`, { method: 'DELETE' });
       const data = await res.json();
       if (data.ok) {
-        const fila = btn.closest('tr');
-        if (fila) fila.remove();
+        registrosCache = registrosCache.filter(r => r.id !== id);
+        renderizarTablaFiltrada();
       } else {
-        alert(data.mensaje || 'No se pudo eliminar el registro.');
+        alert(data.mensaje || 'No se pudo eliminar.');
         btn.disabled = false;
         btn.textContent = '🗑️';
       }
-    } catch (err) {
-      alert('Error de red al intentar eliminar.');
+    } catch (e) {
+      alert('Error de red al eliminar.');
       btn.disabled = false;
       btn.textContent = '🗑️';
     }
   };
 
-  window.actualizarTablaAdmin = async function() {
+  function crearBarraFiltros(tabla) {
+    if (document.getElementById('panel-filtros-neon')) return;
+    const panel = document.createElement('div');
+    panel.id = 'panel-filtros-neon';
+    panel.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:center;background:#f1f5f9;padding:8px;border-radius:8px;';
+
+    panel.innerHTML = `
+      <input type="date" id="filtro-fecha-ast" style="padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:14px;background:#fff;color:#0f172a;">
+      <button type="button" id="btn-ver-todos-ast" style="padding:7px 12px;border:none;border-radius:6px;background:#1e3a8a;color:#fff;font-size:13px;font-weight:bold;cursor:pointer;">Ver Todo</button>
+      <input type="text" id="buscador-admin-ast" placeholder="🔍 Buscar alumno, DNI o salón..." style="flex:1;min-width:160px;padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:14px;">
+      <span id="contador-registros-ast" style="font-size:12px;font-weight:bold;color:#334155;"></span>
+    `;
+
+    tabla.parentNode.insertBefore(panel, tabla);
+
+    document.getElementById('filtro-fecha-ast').addEventListener('change', renderizarTablaFiltrada);
+    document.getElementById('buscador-admin-ast').addEventListener('input', renderizarTablaFiltrada);
+    document.getElementById('btn-ver-todos-ast').addEventListener('click', () => {
+      document.getElementById('filtro-fecha-ast').value = '';
+      document.getElementById('buscador-admin-ast').value = '';
+      renderizarTablaFiltrada();
+    });
+  }
+
+  function renderizarTablaFiltrada() {
     const thAccion = document.getElementById('col-accion-admin');
     if (!thAccion) return;
     const tabla = thAccion.closest('table');
@@ -963,57 +983,65 @@ async function eliminarRegistro(id) {
     const admin = esAdministrador();
     thAccion.style.display = admin ? '' : 'none';
 
-    // Insertar buscador rápido encima de la tabla si aún no existe (solo para admin)
-    if (admin && !document.getElementById('buscador-admin-ast')) {
-      const input = document.createElement('input');
-      input.id = 'buscador-admin-ast';
-      input.type = 'text';
-      input.placeholder = '🔍 Buscar alumno o salón para eliminar...';
-      input.style.cssText = 'width:100%;padding:8px 12px;margin-bottom:8px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;box-sizing:border-box;';
-      input.addEventListener('input', function() {
-        const filtro = this.value.toLowerCase();
-        tbody.querySelectorAll('tr').forEach(tr => {
-          tr.style.display = tr.textContent.toLowerCase().includes(filtro) ? '' : 'none';
-        });
-      });
-      tabla.parentNode.insertBefore(input, tabla);
+    const fechaSel = (document.getElementById('filtro-fecha-ast')?.value || '').trim();
+    const textoSel = (document.getElementById('buscador-admin-ast')?.value || '').toLowerCase().trim();
+
+    const filtrados = registrosCache.filter(r => {
+      const coincideFecha = !fechaSel || (r.fecha === fechaSel);
+      const cadena = `${r.fecha} ${r.hora} ${r.codigo} ${r.nombre} ${r.grado} ${r.estado}`.toLowerCase();
+      const coincideTexto = !textoSel || cadena.includes(textoSel);
+      return coincideFecha && coincideTexto;
+    });
+
+    const contador = document.getElementById('contador-registros-ast');
+    if (contador) contador.textContent = `Mostrando: ${filtrados.length} de ${registrosCache.length}`;
+
+    tbody.innerHTML = '';
+    if (filtrados.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="${admin ? 7 : 6}" style="text-align:center;padding:12px;color:#64748b;">No hay registros para este filtro.</td></tr>`;
+      return;
     }
+
+    filtrados.forEach(r => {
+      const tdBorrar = admin
+        ? `<td style="text-align:center;"><button type="button" onclick="eliminarRegistroAdmin(${r.id}, this)" style="background:#dc2626;color:#fff;border:none;padding:6px 10px;border-radius:6px;cursor:pointer;">🗑️</button></td>`
+        : '';
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td>${r.fecha}</td>
+        <td>${r.hora}</td>
+        <td>${r.codigo}</td>
+        <td>${r.nombre}</td>
+        <td>${r.grado}</td>
+        <td>${r.estado}</td>
+        ${tdBorrar}
+      `;
+      tbody.appendChild(tr);
+    });
+  }
+
+  window.sincronizarDesdeNeon = async function() {
+    const thAccion = document.getElementById('col-accion-admin');
+    if (!thAccion) return;
+    const tabla = thAccion.closest('table');
+    if (tabla) crearBarraFiltros(tabla);
 
     try {
       const res = await fetch(`${API_BASE}/api/asistencias`);
       const data = await res.json();
-      if (!data.ok) return;
-
-      const filtroActual = (document.getElementById('buscador-admin-ast')?.value || '').toLowerCase();
-      tbody.innerHTML = '';
-
-      data.registros.forEach(r => {
-        const tdBorrar = admin
-          ? `<td style="text-align:center;"><button type="button" onclick="eliminarRegistroAdmin(${r.id}, this)" style="background:#dc2626;color:#fff;border:none;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:14px;">🗑️</button></td>`
-          : '';
-        const tr = document.createElement('tr');
-        tr.innerHTML = `
-          <td>${r.hora}</td>
-          <td>${r.codigo}</td>
-          <td>${r.nombre}</td>
-          <td>${r.grado}</td>
-          <td>${r.estado}</td>
-          ${tdBorrar}
-        `;
-        if (filtroActual && !tr.textContent.toLowerCase().includes(filtroActual)) {
-          tr.style.display = 'none';
-        }
-        tbody.appendChild(tr);
-      });
+      if (data.ok && Array.isArray(data.registros)) {
+        registrosCache = data.registros;
+        renderizarTablaFiltrada();
+      }
     } catch (e) {
-      console.warn('Error sincronizando asistencias:', e);
+      console.warn('Error cargando asistencias:', e);
     }
   };
 
   document.addEventListener('DOMContentLoaded', () => {
-    setTimeout(window.actualizarTablaAdmin, 800);
+    setTimeout(window.sincronizarDesdeNeon, 600);
   });
-  setInterval(window.actualizarTablaAdmin, 10000);
+  setInterval(window.sincronizarDesdeNeon, 8000);
 })();
 </script>
 </body>

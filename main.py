@@ -185,7 +185,7 @@ def listar_asistencias():
         "FROM asistencias ast "
         "JOIN estudiantes e ON ast.estudiante_id = e.id "
         "LEFT JOIN aulas a ON e.aula_id = a.id "
-        "ORDER BY ast.fecha DESC, ast.hora_ingreso DESC LIMIT 200"
+        "ORDER BY ast.fecha DESC, ast.hora_ingreso DESC"
     )
     filas = c.fetchall()
     c.close()
