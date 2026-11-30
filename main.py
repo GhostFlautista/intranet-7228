@@ -331,7 +331,7 @@ def obtener_asistencias_padre(usuario_padre: str):
 @app.get("/api/version")
 def verificar_version():
     return {
-        "version": "3.3",
+        "version": "3.4",
         "obligatoria": False,
         "mensaje": "Conectado a Neon PostgreSQL.",
         "url_apk": "https://github.com"
