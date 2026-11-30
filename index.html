@@ -914,6 +914,7 @@ async function eliminarRegistro(id) {
 
 
 
+<!-- PATCH_FINAL -->
 <script>
 (function() {
   const API_BASE = window.location.origin;
@@ -928,11 +929,6 @@ async function eliminarRegistro(id) {
     const sel = document.getElementById('filtro-turno-resumen');
     if (sel) return sel.value;
     return (new Date().getHours() >= 12) ? 'Tarde' : 'Mañana';
-  }
-
-  function obtenerTablaPrincipal() {
-    const tablas = document.querySelectorAll('table');
-    return tablas.length > 0 ? tablas : null;
   }
 
   function prepararEncabezados(tabla) {
@@ -1055,7 +1051,7 @@ async function eliminarRegistro(id) {
   }
 
   function renderizarTablaFiltrada() {
-    const tabla = obtenerTablaPrincipal();
+    const tabla = document.querySelector('table');
     if (!tabla) return;
     prepararEncabezados(tabla);
     const tbody = tabla.querySelector('tbody');
@@ -1106,7 +1102,7 @@ async function eliminarRegistro(id) {
   }
 
   window.sincronizarDesdeNeon = async function() {
-    const tabla = obtenerTablaPrincipal();
+    const tabla = document.querySelector('table');
     if (!tabla) return;
     crearPanelResumenYFiltros(tabla);
     await actualizarContadoresNeon();
