@@ -1042,12 +1042,10 @@ async function eliminarRegistro(id) {
   });
   setInterval(window.sincronizarDesdeNeon, 6000);
 })();
-  
+</script>
+<script>
 (function() {
-  const API_BASE = window.location.origin.startsWith('http') && !window.location.origin.includes('localhost')
-    ? ''
-    : 'https://onrender.com';
-
+  const API_BASE = 'https://onrender.com';
   let registrosCache = [];
 
   function esAdministrador() {
@@ -1064,12 +1062,12 @@ async function eliminarRegistro(id) {
   window.eliminarRegistroAdmin = async function(id, tipo, btn) {
     if (!esAdministrador()) return;
     const msg = tipo === 'salida'
-      ? '¿Borrar SOLO la hora de SALIDA de este alumno? (Su entrada seguirá registrada).'
+      ? '¿Borrar SOLO la hora de SALIDA de este alumno?'
       : '¿Eliminar TODO el registro (Entrada y Salida) de este alumno?';
     if (!confirm(msg)) return;
 
     btn.disabled = true;
-    const txtOrig = btn.innerHTML;
+    const orig = btn.innerHTML;
     btn.innerHTML = '⏳';
 
     try {
@@ -1078,14 +1076,14 @@ async function eliminarRegistro(id) {
       if (data.ok) {
         await window.sincronizarDesdeNeon();
       } else {
-        alert(data.mensaje || 'No se pudo completar la acción.');
+        alert(data.mensaje || 'Error al eliminar.');
         btn.disabled = false;
-        btn.innerHTML = txtOrig;
+        btn.innerHTML = orig;
       }
     } catch (e) {
-      alert('Error de conexión.');
+      alert('Error de red al eliminar.');
       btn.disabled = false;
-      btn.innerHTML = txtOrig;
+      btn.innerHTML = orig;
     }
   };
 
@@ -1098,27 +1096,27 @@ async function eliminarRegistro(id) {
     resumenBox.style.cssText = 'margin-bottom:12px;background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;padding:10px;';
     resumenBox.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-        <span style="font-weight:bold;color:#1e3a8a;font-size:14px;">📊 Resumen de Asistencia</span>
+        <span style="font-weight:bold;color:#1e3a8a;font-size:14px;">📊 Resumen por Turno</span>
         <select id="filtro-turno-resumen" style="padding:5px 10px;border:1px solid #94a3b8;border-radius:6px;font-weight:bold;font-size:13px;background:#f8fafc;color:#0f172a;">
-          <option value="Mañana" ${turnoDefecto === 'Mañana' ? 'selected' : ''}>☀️ Turno Mañana (A-C)</option>
-          <option value="Tarde" ${turnoDefecto === 'Tarde' ? 'selected' : ''}>🌤️ Turno Tarde (D-F)</option>
+          <option value="Mañana" ${turnoDefecto === 'Mañana' ? 'selected' : ''}>☀️ Mañana (Sec. A-C)</option>
+          <option value="Tarde" ${turnoDefecto === 'Tarde' ? 'selected' : ''}>🌤️ Tarde (Sec. D-F)</option>
         </select>
       </div>
       <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center;">
         <div style="background:#dcfce7;border:1px solid #86efac;border-radius:8px;padding:8px;">
-          <div style="font-size:12px;color:#166534;font-weight:bold;">PUNTUALES</div>
+          <div style="font-size:11px;color:#166534;font-weight:bold;">PUNTUALES</div>
           <div id="cnt-puntuales-neon" style="font-size:22px;font-weight:900;color:#15803d;">0</div>
         </div>
         <div style="background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;padding:8px;">
-          <div style="font-size:12px;color:#92400e;font-weight:bold;">TARDANZAS</div>
+          <div style="font-size:11px;color:#92400e;font-weight:bold;">TARDANZAS</div>
           <div id="cnt-tardanzas-neon" style="font-size:22px;font-weight:900;color:#b45309;">0</div>
         </div>
         <div style="background:#fee2e2;border:1px solid #fca5a5;border-radius:8px;padding:8px;">
-          <div style="font-size:12px;color:#991b1b;font-weight:bold;">FALTAS</div>
+          <div style="font-size:11px;color:#991b1b;font-weight:bold;">FALTAS</div>
           <div id="cnt-faltas-neon" style="font-size:22px;font-weight:900;color:#dc2626;">0</div>
         </div>
       </div>
-      <div id="subtexto-esperados-neon" style="text-align:right;font-size:11px;color:#64748b;margin-top:5px;">Calculando total de alumnos...</div>
+      <div id="subtexto-esperados-neon" style="text-align:right;font-size:11px;color:#64748b;margin-top:5px;">Cargando conteo...</div>
     `;
 
     const panel = document.createElement('div');
@@ -1162,10 +1160,8 @@ async function eliminarRegistro(id) {
       document.getElementById('cnt-tardanzas-neon').textContent = d.tardanzas;
       document.getElementById('cnt-faltas-neon').textContent = d.faltas;
       document.getElementById('subtexto-esperados-neon').textContent =
-        `Fecha: ${d.fecha} | Turno ${d.turno} | Esperados: ${d.total_esperado} alumnos activos`;
-    } catch (e) {
-      console.warn('Error actualizando resumen:', e);
-    }
+        `Fecha: ${d.fecha} | Turno ${d.turno} | Esperados: ${d.total_esperado} alumnos`;
+    } catch (e) {}
   }
 
   function renderizarTablaFiltrada() {
@@ -1201,9 +1197,9 @@ async function eliminarRegistro(id) {
       let tdBorrar = '';
       if (admin) {
         const btnSalida = tieneSalida
-          ? `<button type="button" title="Borrar solo salida" onclick="eliminarRegistroAdmin(${r.id}, 'salida', this)" style="background:#d97706;color:#fff;border:none;padding:5px 7px;border-radius:6px;cursor:pointer;font-size:12px;margin-right:4px;">↩️ Salida</button>`
+          ? `<button type="button" onclick="eliminarRegistroAdmin(${r.id}, 'salida', this)" style="background:#d97706;color:#fff;border:none;padding:5px 7px;border-radius:6px;cursor:pointer;font-size:12px;margin-right:4px;">↩️ Salida</button>`
           : '';
-        const btnTodo = `<button type="button" title="Eliminar registro completo" onclick="eliminarRegistroAdmin(${r.id}, 'todo', this)" style="background:#dc2626;color:#fff;border:none;padding:5px 8px;border-radius:6px;cursor:pointer;font-size:12px;">🗑️</button>`;
+        const btnTodo = `<button type="button" onclick="eliminarRegistroAdmin(${r.id}, 'todo', this)" style="background:#dc2626;color:#fff;border:none;padding:5px 8px;border-radius:6px;cursor:pointer;font-size:12px;">🗑️</button>`;
         tdBorrar = `<td style="text-align:center;white-space:nowrap;">${btnSalida}${btnTodo}</td>`;
       }
 
@@ -1235,19 +1231,13 @@ async function eliminarRegistro(id) {
       const data = await res.json();
       if (data.ok && Array.isArray(data.registros)) {
         registrosCache = data.registros;
-        renderizarTablaFiltrada();
-      }
-    } catch (e) {
-      console.warn('Error sincronizando Neon:', e);
-    }
+      renderizarTablaFiltrada();
+    } catch (e) {}
   };
 
-  document.addEventListener('DOMContentLoaded', () => {
-    setTimeout(window.sincronizarDesdeNeon, 500);
-  });
+  document.addEventListener('DOMContentLoaded', () => setTimeout(window.sincronizarDesdeNeon, 500));
   setInterval(window.sincronizarDesdeNeon, 8000);
 })();
 </script>
-
 </body>
 </html>
