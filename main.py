@@ -293,19 +293,34 @@ def registrar_asistencia(datos: AsistenciaReq):
 
 
 @app.delete("/api/asistencia/{asistencia_id}")
-def eliminar_asistencia(asistencia_id: int, solicitante: str = ""):
+def eliminar_asistencia(asistencia_id: int, solicitante: str = "", tipo: str = "todo"):
     if solicitante != "MikeSanchez":
         return {"ok": False, "mensaje": "Solo el administrador MikeSanchez puede eliminar registros."}
     conn = get_db()
     c = conn.cursor()
-    c.execute("DELETE FROM asistencias WHERE id = %s RETURNING id", (asistencia_id,))
-    borrado = c.fetchone()
-    conn.commit()
-    c.close()
-    conn.close()
-    if not borrado:
-        return {"ok": False, "mensaje": "El registro no existe o ya fue eliminado."}
-    return {"ok": True, "mensaje": "Registro eliminado de la base de datos."}
+    if tipo == "salida":
+        c.execute(
+            "UPDATE asistencias SET hora_salida = NULL, "
+            "observacion = SPLIT_PART(COALESCE(observacion, ''), ' | Salida:', 1) "
+            "WHERE id = %s RETURNING id",
+            (asistencia_id,)
+        )
+        act = c.fetchone()
+        conn.commit()
+        c.close()
+        conn.close()
+        if not act:
+            return {"ok": False, "mensaje": "No se encontró el registro."}
+        return {"ok": True, "mensaje": "Salida eliminada. El ingreso del alumno se mantiene."}
+    else:
+        c.execute("DELETE FROM asistencias WHERE id = %s RETURNING id", (asistencia_id,))
+        borrado = c.fetchone()
+        conn.commit()
+        c.close()
+        conn.close()
+        if not borrado:
+            return {"ok": False, "mensaje": "El registro no existe o ya fue eliminado."}
+        return {"ok": True, "mensaje": "Registro completo eliminado de la base de datos."}
 
 @app.get("/api/padre/asistencias/{usuario_padre}")
 def obtener_asistencias_padre(usuario_padre: str):
@@ -390,23 +405,31 @@ def guardar_perfil(datos: PerfilModel):
     return {"ok": True, "mensaje": "Perfil actualizado"}
 
 @app.delete("/api/asistencia/{asistencia_id}")
-def eliminar_asistencia(asistencia_id: int, solicitante: str = ""):
+def eliminar_asistencia(asistencia_id: int, solicitante: str = "", tipo: str = "todo"):
     if solicitante != "MikeSanchez":
-        return {"ok": False, "mensaje": "Acceso denegado: solo el administrador MikeSanchez puede eliminar registros."}
+        return {"ok": False, "mensaje": "Solo el administrador MikeSanchez puede eliminar registros."}
     conn = get_db()
     c = conn.cursor()
-    c.execute("SELECT rol FROM usuarios WHERE usuario = %s AND activo = TRUE", (solicitante,))
-    usr = c.fetchone()
-    if not usr or usr["rol"] != "Administrador":
+    if tipo == "salida":
+        c.execute(
+            "UPDATE asistencias SET hora_salida = NULL, "
+            "observacion = SPLIT_PART(COALESCE(observacion, ''), ' | Salida:', 1) "
+            "WHERE id = %s RETURNING id",
+            (asistencia_id,)
+        )
+        act = c.fetchone()
+        conn.commit()
         c.close()
         conn.close()
-        return {"ok": False, "mensaje": "Permisos insuficientes en la base de datos."}
-
-    c.execute("DELETE FROM asistencias WHERE id = %s RETURNING id", (asistencia_id,))
-    borrado = c.fetchone()
-    conn.commit()
-    c.close()
-    conn.close()
-    if not borrado:
-        return {"ok": False, "mensaje": "El registro no existe o ya fue eliminado."}
-    return {"ok": True, "mensaje": "Registro eliminado permanentemente."}
+        if not act:
+            return {"ok": False, "mensaje": "No se encontró el registro."}
+        return {"ok": True, "mensaje": "Salida eliminada. El ingreso del alumno se mantiene."}
+    else:
+        c.execute("DELETE FROM asistencias WHERE id = %s RETURNING id", (asistencia_id,))
+        borrado = c.fetchone()
+        conn.commit()
+        c.close()
+        conn.close()
+        if not borrado:
+            return {"ok": False, "mensaje": "El registro no existe o ya fue eliminado."}
+        return {"ok": True, "mensaje": "Registro completo eliminado de la base de datos."}

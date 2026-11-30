@@ -73,12 +73,12 @@
 </head>
 <body class="sin-sesion">
   <div id="pantalla-carga-7228" style="position:fixed;inset:0;z-index:999999;background:#002288;display:flex;align-items:center;justify-content:center;transition:opacity 0.5s ease;">
-    <img src="fondo_app.jpg" style="width:100%;height:100%;object-fit:cover;display:block;">
+    <img onerror="this.style.display='none'" src="fondo_app.jpg" style="width:100%;height:100%;object-fit:cover;display:block;">
   </div>
 
   <header>
     <div class="header-left">
-      <img src="escudo.png" alt="Escudo">
+      <img onerror="this.style.display='none'" src="escudo.png" alt="Escudo">
       <div>
         <div style="font-weight:bold;font-size:13px;">I.E. 7228 PERUANO CANADIENSE</div>
         <div style="font-size:11px;opacity:0.9;">Pachacámac - UGEL 01</div>
@@ -91,11 +91,11 @@
   </header>
 
   <main>
-    <div class="foto-colegio-bg"><img src="peruano_canadiense.jpg" alt="I.E. 7228"></div>
+    <div class="foto-colegio-bg"><img onerror="this.style.display='none'" src="peruano_canadiense.jpg" alt="I.E. 7228"></div>
 
     <!-- 1. LOGIN -->
     <div id="vista-login" class="login-card">
-      <img src="escudo.png" alt="Escudo 7228">
+      <img onerror="this.style.display='none'" src="escudo.png" alt="Escudo 7228">
       <h2>INTRANET ESCOLAR 7228</h2>
       <p>Estudio y Disciplina</p>
       <form onsubmit="iniciarSesion(event)">
@@ -222,7 +222,7 @@
 <div class="card" style="text-align:center;border-top:5px solid #0033CC;">
 <h3 style="color:#0033CC;margin-bottom:14px;">👤 Mi Perfil Institucional</h3>
 <div style="position:relative;width:116px;height:116px;margin:0 auto 12px;">
-<img id="perfil-foto-preview" src="escudo.png" alt="Foto de Perfil" style="width:116px;height:116px;border-radius:50%;object-fit:cover;border:4px solid #0033CC;background:#f8fafc;box-shadow:0 4px 10px rgba(0,0,0,0.15);">
+<img onerror="this.style.display='none'" id="perfil-foto-preview" src="escudo.png" alt="Foto de Perfil" style="width:116px;height:116px;border-radius:50%;object-fit:cover;border:4px solid #0033CC;background:#f8fafc;box-shadow:0 4px 10px rgba(0,0,0,0.15);">
 </div>
 <label for="input-foto-perfil" style="display:inline-block;background:#facc15;color:#002288;padding:8px 16px;border-radius:20px;font-weight:bold;font-size:13px;cursor:pointer;margin-bottom:16px;box-shadow:0 2px 6px rgba(0,0,0,0.12);">
 📷 Agregar / Cambiar Foto
@@ -914,6 +914,7 @@ async function eliminarRegistro(id) {
 
 
 
+
 <script>
 (function() {
   const API_BASE = window.location.origin.startsWith('http') && !window.location.origin.includes('localhost')
@@ -927,26 +928,31 @@ async function eliminarRegistro(id) {
     return u === 'MikeSanchez';
   }
 
-  window.eliminarRegistroAdmin = async function(id, btn) {
+  window.eliminarRegistroAdmin = async function(id, tipo, btn) {
     if (!esAdministrador()) return;
-    if (!confirm('¿Eliminar este registro de Neon? Esto desbloqueará el QR del alumno para hoy.')) return;
+    const msg = tipo === 'salida'
+      ? '¿Borrar SOLO la hora de SALIDA de este alumno? (Su entrada seguirá registrada).'
+      : '¿Eliminar TODO el registro (Entrada y Salida) de este alumno?';
+    if (!confirm(msg)) return;
+
     btn.disabled = true;
-    btn.textContent = '⏳';
+    const txtOrig = btn.innerHTML;
+    btn.innerHTML = '⏳';
+
     try {
-      const res = await fetch(`${API_BASE}/api/asistencia/${id}?solicitante=MikeSanchez`, { method: 'DELETE' });
+      const res = await fetch(`${API_BASE}/api/asistencia/${id}?solicitante=MikeSanchez&tipo=${tipo}`, { method: 'DELETE' });
       const data = await res.json();
       if (data.ok) {
-        registrosCache = registrosCache.filter(r => r.id !== id);
-        renderizarTablaFiltrada();
+        await window.sincronizarDesdeNeon();
       } else {
-        alert(data.mensaje || 'No se pudo eliminar.');
+        alert(data.mensaje || 'No se pudo completar la acción.');
         btn.disabled = false;
-        btn.textContent = '🗑️';
+        btn.innerHTML = txtOrig;
       }
     } catch (e) {
       alert('Error de conexión.');
       btn.disabled = false;
-      btn.textContent = '🗑️';
+      btn.innerHTML = txtOrig;
     }
   };
 
@@ -1001,9 +1007,16 @@ async function eliminarRegistro(id) {
     }
 
     filtrados.forEach(r => {
-      const tdBorrar = admin
-        ? `<td style="text-align:center;"><button type="button" onclick="eliminarRegistroAdmin(${r.id}, this)" style="background:#dc2626;color:#fff;border:none;padding:6px 10px;border-radius:6px;cursor:pointer;">🗑️</button></td>`
-        : '';
+      const tieneSalida = r.hora_salida && r.hora_salida !== '--:--:--';
+      let tdBorrar = '';
+      if (admin) {
+        const btnSalida = tieneSalida
+          ? `<button type="button" title="Borrar solo salida" onclick="eliminarRegistroAdmin(${r.id}, 'salida', this)" style="background:#d97706;color:#fff;border:none;padding:5px 7px;border-radius:6px;cursor:pointer;font-size:12px;margin-right:4px;">↩️ Salida</button>`
+          : '';
+        const btnTodo = `<button type="button" title="Eliminar registro completo" onclick="eliminarRegistroAdmin(${r.id}, 'todo', this)" style="background:#dc2626;color:#fff;border:none;padding:5px 8px;border-radius:6px;cursor:pointer;font-size:12px;">🗑️</button>`;
+        tdBorrar = `<td style="text-align:center;white-space:nowrap;">${btnSalida}${btnTodo}</td>`;
+      }
+
       const tr = document.createElement('tr');
       tr.innerHTML = `
         <td>${r.fecha}</td>
