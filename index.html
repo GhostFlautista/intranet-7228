@@ -866,7 +866,7 @@ alert(data.mensaje);
 if (data.ok) e.target.reset();
 }
 async function cargarAsistenciasBD() {
-  const res = await fetch('/api/asistencias');
+  const res = await fetch('https://onrender.comasistencias');
   const data = await res.json();
   if (!data.ok) return;
 
@@ -897,7 +897,7 @@ async function cargarAsistenciasBD() {
 async function eliminarRegistro(id) {
   if (!confirm('¿Seguro que deseas eliminar este registro de la base de datos?')) return;
   const solicitante = localStorage.getItem('usuario') || '';
-  const res = await fetch(`/api/asistencia/${id}?solicitante=${encodeURIComponent(solicitante)}`, {
+  const res = await fetch(`https://onrender.comasistencia/${id}?solicitante=${encodeURIComponent(solicitante)}`, {
     method: 'DELETE'
   });
   const data = await res.json();
