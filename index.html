@@ -911,59 +911,110 @@ async function eliminarRegistro(id) {
 }
 
 </script>
+
 <script>
-async function cargarAsistenciasBD() {
-  const thAccion = document.getElementById('col-accion-admin');
-  if (!thAccion) return;
-  const tabla = thAccion.closest('table');
-  const tbody = tabla ? tabla.querySelector('tbody') : null;
-  if (!tbody) return;
+(function() {
+  const API_BASE = window.location.origin.startsWith('http') && !window.location.origin.includes('localhost')
+    ? ''
+    : 'https://onrender.com';
 
-  const usuarioActual = localStorage.getItem('usuario') || localStorage.getItem('user') || '';
-  const esAdmin = (usuarioActual === 'MikeSanchez');
-  thAccion.style.display = esAdmin ? '' : 'none';
-
-  const res = await fetch('/api/asistencias');
-  const data = await res.json();
-  if (!data.ok) return;
-
-  tbody.innerHTML = '';
-  data.registros.forEach(r => {
-    const btnBorrar = esAdmin
-      ? `<td><button type="button" onclick="eliminarRegistro(${r.id})" style="background:#dc2626;color:#fff;border:none;padding:6px 10px;border-radius:6px;cursor:pointer;">🗑️</button></td>`
-      : '';
-    tbody.innerHTML += `
-      <tr id="fila-ast-${r.id}">
-        <td>${r.hora}</td>
-        <td>${r.codigo}</td>
-        <td>${r.nombre}</td>
-        <td>${r.grado}</td>
-        <td>${r.estado}</td>
-        ${btnBorrar}
-      </tr>`;
-  });
-}
-
-async function eliminarRegistro(id) {
-  if (!confirm('¿Eliminar este registro permanentemente de la base de datos?')) return;
-  const solicitante = localStorage.getItem('usuario') || localStorage.getItem('user') || '';
-  const res = await fetch(`/api/asistencia/${id}?solicitante=${encodeURIComponent(solicitante)}`, {
-    method: 'DELETE'
-  });
-  const data = await res.json();
-  if (data.ok) {
-    const fila = document.getElementById(`fila-ast-${id}`);
-    if (fila) fila.remove();
-    alert('Registro eliminado de Neon.');
-  } else {
-    alert(data.mensaje);
+  function esAdministrador() {
+    const u = (localStorage.getItem('usuario') || localStorage.getItem('user') || sessionStorage.getItem('usuario') || '').trim();
+    return u === 'MikeSanchez';
   }
-}
 
-document.addEventListener('DOMContentLoaded', () => {
-  setTimeout(cargarAsistenciasBD, 1000);
-});
-setInterval(cargarAsistenciasBD, 15000);
+  window.eliminarRegistroAdmin = async function(id, btn) {
+    if (!esAdministrador()) {
+      alert('Solo el administrador MikeSanchez puede eliminar registros.');
+      return;
+    }
+    if (!confirm('¿Eliminar este registro de asistencia de la base de datos?')) return;
+
+    btn.disabled = true;
+    btn.textContent = '⏳';
+
+    try {
+      const res = await fetch(`${API_BASE}/api/asistencia/${id}?solicitante=MikeSanchez`, {
+        method: 'DELETE'
+      });
+      const data = await res.json();
+      if (data.ok) {
+        const fila = btn.closest('tr');
+        if (fila) fila.remove();
+      } else {
+        alert(data.mensaje || 'No se pudo eliminar el registro.');
+        btn.disabled = false;
+        btn.textContent = '🗑️';
+      }
+    } catch (err) {
+      alert('Error de red al intentar eliminar.');
+      btn.disabled = false;
+      btn.textContent = '🗑️';
+    }
+  };
+
+  window.actualizarTablaAdmin = async function() {
+    const thAccion = document.getElementById('col-accion-admin');
+    if (!thAccion) return;
+    const tabla = thAccion.closest('table');
+    const tbody = tabla ? tabla.querySelector('tbody') : null;
+    if (!tbody) return;
+
+    const admin = esAdministrador();
+    thAccion.style.display = admin ? '' : 'none';
+
+    // Insertar buscador rápido encima de la tabla si aún no existe (solo para admin)
+    if (admin && !document.getElementById('buscador-admin-ast')) {
+      const input = document.createElement('input');
+      input.id = 'buscador-admin-ast';
+      input.type = 'text';
+      input.placeholder = '🔍 Buscar alumno o salón para eliminar...';
+      input.style.cssText = 'width:100%;padding:8px 12px;margin-bottom:8px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;box-sizing:border-box;';
+      input.addEventListener('input', function() {
+        const filtro = this.value.toLowerCase();
+        tbody.querySelectorAll('tr').forEach(tr => {
+          tr.style.display = tr.textContent.toLowerCase().includes(filtro) ? '' : 'none';
+        });
+      });
+      tabla.parentNode.insertBefore(input, tabla);
+    }
+
+    try {
+      const res = await fetch(`${API_BASE}/api/asistencias`);
+      const data = await res.json();
+      if (!data.ok) return;
+
+      const filtroActual = (document.getElementById('buscador-admin-ast')?.value || '').toLowerCase();
+      tbody.innerHTML = '';
+
+      data.registros.forEach(r => {
+        const tdBorrar = admin
+          ? `<td style="text-align:center;"><button type="button" onclick="eliminarRegistroAdmin(${r.id}, this)" style="background:#dc2626;color:#fff;border:none;padding:6px 10px;border-radius:6px;cursor:pointer;font-size:14px;">🗑️</button></td>`
+          : '';
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td>${r.hora}</td>
+          <td>${r.codigo}</td>
+          <td>${r.nombre}</td>
+          <td>${r.grado}</td>
+          <td>${r.estado}</td>
+          ${tdBorrar}
+        `;
+        if (filtroActual && !tr.textContent.toLowerCase().includes(filtroActual)) {
+          tr.style.display = 'none';
+        }
+        tbody.appendChild(tr);
+      });
+    } catch (e) {
+      console.warn('Error sincronizando asistencias:', e);
+    }
+  };
+
+  document.addEventListener('DOMContentLoaded', () => {
+    setTimeout(window.actualizarTablaAdmin, 800);
+  });
+  setInterval(window.actualizarTablaAdmin, 10000);
+})();
 </script>
 </body>
 </html>

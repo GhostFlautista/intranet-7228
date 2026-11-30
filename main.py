@@ -287,7 +287,7 @@ def obtener_asistencias_padre(usuario_padre: str):
 @app.get("/api/version")
 def verificar_version():
     return {
-        "version": "3.2",
+        "version": "3.3",
         "obligatoria": False,
         "mensaje": "Conectado a Neon PostgreSQL.",
         "url_apk": "https://github.com"
@@ -344,3 +344,25 @@ def guardar_perfil(datos: PerfilModel):
     c.close()
     conn.close()
     return {"ok": True, "mensaje": "Perfil actualizado"}
+
+@app.delete("/api/asistencia/{asistencia_id}")
+def eliminar_asistencia(asistencia_id: int, solicitante: str = ""):
+    if solicitante != "MikeSanchez":
+        return {"ok": False, "mensaje": "Acceso denegado: solo el administrador MikeSanchez puede eliminar registros."}
+    conn = get_db()
+    c = conn.cursor()
+    c.execute("SELECT rol FROM usuarios WHERE usuario = %s AND activo = TRUE", (solicitante,))
+    usr = c.fetchone()
+    if not usr or usr["rol"] != "Administrador":
+        c.close()
+        conn.close()
+        return {"ok": False, "mensaje": "Permisos insuficientes en la base de datos."}
+
+    c.execute("DELETE FROM asistencias WHERE id = %s RETURNING id", (asistencia_id,))
+    borrado = c.fetchone()
+    conn.commit()
+    c.close()
+    conn.close()
+    if not borrado:
+        return {"ok": False, "mensaje": "El registro no existe o ya fue eliminado."}
+    return {"ok": True, "mensaje": "Registro eliminado permanentemente."}
