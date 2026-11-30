@@ -1,9 +1,10 @@
 import os
-import sqlite3
 import hashlib
+import psycopg2
+from psycopg2.extras import RealDictCursor
 from datetime import datetime, time
 from zoneinfo import ZoneInfo
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
@@ -18,67 +19,46 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-@app.middleware("http")
-async def forzar_utf8(request: Request, call_next):
-    response = await call_next(request)
-    content_type = response.headers.get("content-type", "")
-    if "application/json" in content_type and "charset" not in content_type:
-        response.headers["content-type"] = "application/json; charset=utf-8"
-    return response
+DATABASE_URL = os.environ.get("DATABASE_URL")
+
+def get_db():
+    return psycopg2.connect(DATABASE_URL, sslmode="require", cursor_factory=RealDictCursor)
 
 def encriptar(clave: str) -> str:
     return hashlib.sha256(clave.encode("utf-8")).hexdigest()
 
 def iniciar_bd():
-    conn = sqlite3.connect("asistencia_7228.db")
+    if not DATABASE_URL:
+        return
+    conn = get_db()
     c = conn.cursor()
-    c.execute("CREATE TABLE IF NOT EXISTS usuarios (usuario TEXT PRIMARY KEY, clave TEXT, nombre TEXT, rol TEXT)")
-    c.execute("CREATE TABLE IF NOT EXISTS alumnos (codigo TEXT PRIMARY KEY, nombre TEXT, grado_seccion TEXT)")
-    c.execute("CREATE TABLE IF NOT EXISTS asistencias (id INTEGER PRIMARY KEY AUTOINCREMENT, codigo_alumno TEXT, fecha TEXT, hora TEXT, estado TEXT, registrado_por TEXT)")
-    c.execute("CREATE TABLE IF NOT EXISTS padre_alumno (usuario_padre TEXT, codigo_alumno TEXT, PRIMARY KEY (usuario_padre, codigo_alumno))")
-
+    c.execute(
+        "CREATE TABLE IF NOT EXISTS perfiles ("
+        "usuario VARCHAR(50) PRIMARY KEY, nombre VARCHAR(150), dni VARCHAR(15), "
+        "telefono VARCHAR(20), correo VARCHAR(120), direccion TEXT, foto TEXT)"
+    )
     usuarios_base = [
-        ("MikeSanchez", encriptar("STEve123*"), "Mike Sánchez", "Administrador"),
-        ("GonzaloSembrera", encriptar("GonzaSem123*"), "Gonzalo Sembrera", "Auxiliar"),
-        ("auxiliar01", encriptar("Aux7228*"), "Auxiliar de Turno", "Auxiliar"),
-        ("PadreQuispe", encriptar("Padre7228*"), "Sr. Carlos Quispe (Apoderado)", "Padre")
+        ("00000001", "Mike Sánchez", "MikeSanchez", encriptar("STEve123*"), "Administrador"),
+        ("00000002", "Gonzalo Sembrera", "GonzaloSembrera", encriptar("GonzaSem123*"), "Auxiliar"),
+        ("00000003", "Auxiliar de Turno", "auxiliar01", encriptar("Aux7228*"), "Auxiliar"),
+        ("00000004", "Sr. Carlos Quispe (Apoderado)", "PadreQuispe", encriptar("Padre7228*"), "Apoderado")
     ]
-    c.executemany("INSERT OR IGNORE INTO usuarios VALUES (?, ?, ?, ?)", usuarios_base)
-
-    alumnos_demo = [
-        ("ALU-7228-001", "Quispe Mamani, Valeria Sofía", "3° 'A' Secundaria"),
-        ("ALU-7228-002", "Huamán Torres, Mateo Sebastián", "4° 'B' Secundaria"),
-        ("ALU-7228-003", "Flores Chávez, Camila Andrea", "5° 'A' Primaria")
-    ]
-    c.executemany("INSERT OR IGNORE INTO alumnos VALUES (?, ?, ?)", alumnos_demo)
-
-    # Vincular al padre de ejemplo con su hija ALU-7228-001
-    c.execute("INSERT OR IGNORE INTO padre_alumno VALUES (?, ?)", ("PadreQuispe", "ALU-7228-001"))
-
+    for dni, nombre, usr, clave, rol in usuarios_base:
+        c.execute(
+            "INSERT INTO usuarios (dni, nombre_completo, usuario, clave_hash, rol) "
+            "VALUES (%s, %s, %s, %s, %s) ON CONFLICT (usuario) DO NOTHING",
+            (dni, nombre, usr, clave, rol)
+        )
     conn.commit()
+    c.close()
     conn.close()
 
 iniciar_bd()
 
 def evaluar_turno_y_estado(hora_actual: time, turno: str) -> str:
     if turno == "Tarde":
-        if hora_actual <= time(13, 5, 59):
-            return "Puntual (Tarde)"
-        elif hora_actual <= time(14, 30, 59):
-            return "Tardanza (Tarde)"
-        elif hora_actual >= time(18, 10, 0):
-            return "Salida (Tarde)"
-        else:
-            return "Fuera de Horario (Tarde)"
-    else:
-        if hora_actual <= time(8, 5, 59):
-            return "Puntual (Mañana)"
-        elif hora_actual <= time(10, 0, 59):
-            return "Tardanza (Mañana)"
-        elif hora_actual >= time(12, 45, 0):
-            return "Salida (Mañana)"
-        else:
-            return "Fuera de Horario (Mañana)"
+        return "Puntual" if hora_actual <= time(13, 5, 59) else "Tardanza"
+    return "Puntual" if hora_actual <= time(8, 5, 59) else "Tardanza"
 
 class LoginReq(BaseModel):
     usuario: str
@@ -90,6 +70,7 @@ class NuevoUsuarioReq(BaseModel):
     clave: str
     nombre: str
     rol: str
+    dni: str = ""
     codigo_hijo: str = ""
 
 class AsistenciaReq(BaseModel):
@@ -97,6 +78,15 @@ class AsistenciaReq(BaseModel):
     registrado_por: str = "Sistema"
     hora_reloj: str = ""
     turno: str = "Mañana"
+
+class PerfilModel(BaseModel):
+    usuario: str
+    nombre: str = ""
+    dni: str = ""
+    telefono: str = ""
+    correo: str = ""
+    direccion: str = ""
+    foto: str = ""
 
 @app.get("/", response_class=HTMLResponse)
 def ver_intranet():
@@ -133,39 +123,79 @@ def ver_sw():
 
 @app.post("/api/login")
 def login(datos: LoginReq):
-    conn = sqlite3.connect("asistencia_7228.db")
+    conn = get_db()
     c = conn.cursor()
-    c.execute("SELECT nombre, rol FROM usuarios WHERE usuario = ? AND clave = ?", (datos.usuario, encriptar(datos.clave)))
+    c.execute(
+        "SELECT nombre_completo, rol FROM usuarios WHERE usuario = %s AND clave_hash = %s AND activo = TRUE",
+        (datos.usuario, encriptar(datos.clave))
+    )
     user = c.fetchone()
+    c.close()
     conn.close()
     if not user:
-        return {"ok": False, "mensaje": "Nueva versión 3.2 disponible: Nueva imagen de inicio, barra de menú inferior y sección Mi Perfil."}
-    return {"ok": True, "usuario": datos.usuario, "nombre": user[0], "rol": user[1]}
+        return {"ok": False, "mensaje": "Usuario o contraseña incorrectos."}
+    rol_app = "Padre" if user["rol"] == "Apoderado" else user["rol"]
+    return {"ok": True, "usuario": datos.usuario, "nombre": user["nombre_completo"], "rol": rol_app}
 
 @app.post("/api/usuarios")
 def crear_usuario(datos: NuevoUsuarioReq):
     if datos.solicitante != "MikeSanchez":
-        return {"ok": False, "mensaje": "Nueva versión 3.2 disponible: Nueva imagen de inicio, barra de menú inferior y sección Mi Perfil."}
-    conn = sqlite3.connect("asistencia_7228.db")
+        return {"ok": False, "mensaje": "Solo el administrador puede crear usuarios."}
+    conn = get_db()
     c = conn.cursor()
+    rol_bd = "Apoderado" if datos.rol == "Padre" else datos.rol
+    dni_val = datos.dni.strip() if datos.dni.strip() else datos.usuario[:15]
     try:
-        c.execute("INSERT INTO usuarios VALUES (?, ?, ?, ?)", (datos.usuario, encriptar(datos.clave), datos.nombre, datos.rol))
-        if datos.rol == "Padre" and datos.codigo_hijo.strip():
+        c.execute(
+            "INSERT INTO usuarios (dni, nombre_completo, usuario, clave_hash, rol) VALUES (%s, %s, %s, %s, %s) RETURNING id",
+            (dni_val, datos.nombre, datos.usuario, encriptar(datos.clave), rol_bd)
+        )
+        apoderado_id = c.fetchone()["id"]
+        if rol_bd == "Apoderado" and datos.codigo_hijo.strip():
             for cod_h in datos.codigo_hijo.split(","):
-                if cod_h.strip():
-                    c.execute("INSERT OR IGNORE INTO padre_alumno VALUES (?, ?)", (datos.usuario, cod_h.strip()))
+                cod_limpio = cod_h.strip()
+                if cod_limpio:
+                    c.execute("SELECT id FROM estudiantes WHERE codigo_qr = %s OR dni = %s", (cod_limpio, cod_limpio))
+                    est = c.fetchone()
+                    if est:
+                        c.execute(
+                            "INSERT INTO apoderado_estudiante (apoderado_id, estudiante_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                            (apoderado_id, est["id"])
+                        )
         conn.commit()
         return {"ok": True, "mensaje": f"Usuario {datos.usuario} ({datos.rol}) creado correctamente"}
-    except sqlite3.IntegrityError:
-        return {"ok": False, "mensaje": "Nueva versión 3.2 disponible: Nueva imagen de inicio, barra de menú inferior y sección Mi Perfil."}
+    except Exception as e:
+        conn.rollback()
+        return {"ok": False, "mensaje": f"Error: {str(e)}"}
     finally:
+        c.close()
         conn.close()
+
+@app.get("/api/asistencias")
+def listar_asistencias():
+    conn = get_db()
+    c = conn.cursor()
+    c.execute(
+        "SELECT ast.id, e.codigo_qr AS codigo, "
+        "e.apellidos || ', ' || e.nombres AS nombre, "
+        "COALESCE(a.grado || ' ' || a.seccion, 'Sin aula') AS grado, "
+        "ast.fecha::text AS fecha, "
+        "ast.hora_ingreso::text AS hora, "
+        "ast.estado || COALESCE(' (' || ast.observacion || ')', '') AS estado "
+        "FROM asistencias ast "
+        "JOIN estudiantes e ON ast.estudiante_id = e.id "
+        "LEFT JOIN aulas a ON e.aula_id = a.id "
+        "ORDER BY ast.fecha DESC, ast.hora_ingreso DESC LIMIT 200"
+    )
+    filas = c.fetchall()
+    c.close()
+    conn.close()
+    return {"ok": True, "registros": [dict(f) for f in filas]}
 
 @app.post("/api/asistencia")
 def registrar_asistencia(datos: AsistenciaReq):
     ahora_peru = datetime.now(ZoneInfo("America/Lima"))
-    fecha_str = ahora_peru.strftime("%Y-%m-%d")
-
+    fecha_actual = ahora_peru.date()
     try:
         hora_actual = datetime.strptime(datos.hora_reloj.strip(), "%H:%M:%S").time()
     except Exception:
@@ -173,107 +203,144 @@ def registrar_asistencia(datos: AsistenciaReq):
 
     hora_str = hora_actual.strftime("%H:%M:%S")
     estado = evaluar_turno_y_estado(hora_actual, datos.turno)
+    codigo_buscado = datos.codigo.strip()
 
-    conn = sqlite3.connect("asistencia_7228.db")
+    conn = get_db()
     c = conn.cursor()
-    c.execute("SELECT nombre, grado_seccion FROM alumnos WHERE codigo = ?", (datos.codigo.strip(),))
+    c.execute(
+        "SELECT e.id, e.codigo_qr, e.apellidos || ', ' || e.nombres AS nombre_completo, "
+        "COALESCE(a.grado || ' ' || a.seccion || ' - ' || a.nivel, 'Sin aula') AS aula "
+        "FROM estudiantes e LEFT JOIN aulas a ON e.aula_id = a.id "
+        "WHERE e.codigo_qr = %s OR e.dni = %s",
+        (codigo_buscado, codigo_buscado)
+    )
     alumno = c.fetchone()
 
     if not alumno:
+        c.close()
         conn.close()
-        return {"ok": False, "mensaje": f"Código QR no registrado: {datos.codigo}"}
+        return {"ok": False, "mensaje": f"Código QR o DNI no registrado: {codigo_buscado}"}
 
-    nombre, grado = alumno[0], alumno[1]
-    c.execute(
-        "INSERT INTO asistencias (codigo_alumno, fecha, hora, estado, registrado_por) VALUES (?, ?, ?, ?, ?)",
-        (datos.codigo.strip(), fecha_str, hora_str, estado, datos.registrado_por)
-    )
+    c.execute("SELECT id FROM usuarios WHERE usuario = %s", (datos.registrado_por,))
+    reg_usr = c.fetchone()
+    reg_id = reg_usr["id"] if reg_usr else None
+
+    try:
+        c.execute(
+            "INSERT INTO asistencias (estudiante_id, fecha, hora_ingreso, estado, registrado_por, observacion) "
+            "VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (estudiante_id, fecha) DO NOTHING RETURNING id",
+            (alumno["id"], fecha_actual, hora_actual, estado, reg_id, f"Turno {datos.turno}")
+        )
+        insertado = c.fetchone()
+        conn.commit()
+        if not insertado:
+            return {"ok": False, "mensaje": f"Ya se registró asistencia hoy para {alumno['nombre_completo']}"}
+        return {
+            "ok": True,
+            "id": insertado["id"],
+            "codigo": alumno["codigo_qr"],
+            "nombre": alumno["nombre_completo"],
+            "grado": alumno["aula"],
+            "hora": hora_str,
+            "estado": f"{estado} (Turno {datos.turno})"
+        }
+    finally:
+        c.close()
+        conn.close()
+
+@app.delete("/api/asistencia/{asistencia_id}")
+def eliminar_asistencia(asistencia_id: int, solicitante: str = ""):
+    if solicitante != "MikeSanchez":
+        return {"ok": False, "mensaje": "Solo el administrador MikeSanchez puede eliminar registros."}
+    conn = get_db()
+    c = conn.cursor()
+    c.execute("DELETE FROM asistencias WHERE id = %s RETURNING id", (asistencia_id,))
+    borrado = c.fetchone()
     conn.commit()
+    c.close()
     conn.close()
-
-    return {
-        "ok": True,
-        "codigo": datos.codigo.strip(),
-        "nombre": nombre,
-        "grado": grado,
-        "hora": hora_str,
-        "estado": estado
-    }
+    if not borrado:
+        return {"ok": False, "mensaje": "El registro no existe o ya fue eliminado."}
+    return {"ok": True, "mensaje": "Registro eliminado de la base de datos."}
 
 @app.get("/api/padre/asistencias/{usuario_padre}")
 def obtener_asistencias_padre(usuario_padre: str):
-    conn = sqlite3.connect("asistencia_7228.db")
+    conn = get_db()
     c = conn.cursor()
-    c.execute("""
-        SELECT a.id, al.codigo, al.nombre, al.grado_seccion, a.fecha, a.hora, a.estado
-        FROM asistencias a
-        JOIN padre_alumno pa ON a.codigo_alumno = pa.codigo_alumno
-        JOIN alumnos al ON al.codigo = a.codigo_alumno
-        WHERE pa.usuario_padre = ?
-        ORDER BY a.id DESC
-        LIMIT 20
-    """, (usuario_padre,))
+    c.execute(
+        "SELECT ast.id, e.codigo_qr AS codigo, e.apellidos || ', ' || e.nombres AS nombre, "
+        "COALESCE(a.grado || ' ' || a.seccion, '') AS grado, "
+        "ast.fecha::text AS fecha, ast.hora_ingreso::text AS hora, ast.estado "
+        "FROM asistencias ast "
+        "JOIN apoderado_estudiante ae ON ast.estudiante_id = ae.estudiante_id "
+        "JOIN usuarios u ON ae.apoderado_id = u.id "
+        "JOIN estudiantes e ON e.id = ast.estudiante_id "
+        "LEFT JOIN aulas a ON e.aula_id = a.id "
+        "WHERE u.usuario = %s ORDER BY ast.id DESC LIMIT 20",
+        (usuario_padre,)
+    )
     filas = c.fetchall()
+    c.close()
     conn.close()
-
-    registros = []
-    for f in filas:
-        registros.append({
-            "id": f[0],
-            "codigo": f[1],
-            "nombre": f[2],
-            "grado": f[3],
-            "fecha": f[4],
-            "hora": f[5],
-            "estado": f[6]
-        })
-    return {"ok": True, "registros": registros}
+    return {"ok": True, "registros": [dict(f) for f in filas]}
 
 @app.get("/api/version")
 def verificar_version():
     return {
         "version": "3.2",
         "obligatoria": False,
-        "mensaje": "Nueva versión 3.2 disponible: Nueva imagen de inicio, barra de menú inferior y sección Mi Perfil.",
-        "url_apk": "https://github.com/GhostFlautista/intranet-7228/releases/download/v3.2/app-debug.apk"
+        "mensaje": "Conectado a Neon PostgreSQL.",
+        "url_apk": "https://github.com"
     }
-class PerfilModel(BaseModel):
-    usuario: str
-    nombre: str = ''
-    dni: str = ''
-    telefono: str = ''
-    correo: str = ''
-    direccion: str = ''
-    foto: str = ''
 
-def asegurar_tabla_perfiles():
-    conn = sqlite3.connect('asistencia_7228.db')
-    c = conn.cursor()
-    c.execute('CREATE TABLE IF NOT EXISTS perfiles (usuario TEXT PRIMARY KEY, nombre TEXT, dni TEXT, telefono TEXT, correo TEXT, direccion TEXT, foto TEXT)')
-    conn.commit()
-    conn.close()
-
-@app.get('/api/perfil/{usuario}')
+@app.get("/api/perfil/{usuario}")
 def obtener_perfil(usuario: str):
-    asegurar_tabla_perfiles()
-    conn = sqlite3.connect('asistencia_7228.db')
+    conn = get_db()
     c = conn.cursor()
-    c.execute('SELECT nombre, dni, telefono, correo, direccion, foto FROM perfiles WHERE usuario = ?', (usuario,))
+    c.execute("SELECT nombre, dni, telefono, correo, direccion, foto FROM perfiles WHERE usuario = %s", (usuario,))
     fila = c.fetchone()
     if not fila:
-        c.execute('SELECT nombre FROM usuarios WHERE usuario = ?', (usuario,))
-        u_fila = c.fetchone()
+        c.execute("SELECT nombre_completo, dni, telefono, correo FROM usuarios WHERE usuario = %s", (usuario,))
+        u = c.fetchone()
+        c.close()
         conn.close()
-        return {'ok': True, 'perfil': {'nombre': u_fila[0] if u_fila else '', 'dni': '', 'telefono': '', 'correo': '', 'direccion': '', 'foto': ''}}
+        return {
+            "ok": True,
+            "perfil": {
+                "nombre": u["nombre_completo"] if u else "",
+                "dni": u["dni"] if u else "",
+                "telefono": u["telefono"] or "" if u else "",
+                "correo": u["correo"] or "" if u else "",
+                "direccion": "",
+                "foto": ""
+            }
+        }
+    c.close()
     conn.close()
-    return {'ok': True, 'perfil': {'nombre': fila[0] or '', 'dni': fila[1] or '', 'telefono': fila[2] or '', 'correo': fila[3] or '', 'direccion': fila[4] or '', 'foto': fila[5] or ''}}
+    return {
+        "ok": True,
+        "perfil": {
+            "nombre": fila["nombre"] or "",
+            "dni": fila["dni"] or "",
+            "telefono": fila["telefono"] or "",
+            "correo": fila["correo"] or "",
+            "direccion": fila["direccion"] or "",
+            "foto": fila["foto"] or ""
+        }
+    }
 
-@app.post('/api/perfil')
+@app.post("/api/perfil")
 def guardar_perfil(datos: PerfilModel):
-    asegurar_tabla_perfiles()
-    conn = sqlite3.connect('asistencia_7228.db')
+    conn = get_db()
     c = conn.cursor()
-    c.execute('INSERT INTO perfiles (usuario, nombre, dni, telefono, correo, direccion, foto) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(usuario) DO UPDATE SET nombre=excluded.nombre, dni=excluded.dni, telefono=excluded.telefono, correo=excluded.correo, direccion=excluded.direccion, foto=excluded.foto', (datos.usuario, datos.nombre, datos.dni, datos.telefono, datos.correo, datos.direccion, datos.foto))
+    c.execute(
+        "INSERT INTO perfiles (usuario, nombre, dni, telefono, correo, direccion, foto) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s) ON CONFLICT (usuario) DO UPDATE SET "
+        "nombre=EXCLUDED.nombre, dni=EXCLUDED.dni, telefono=EXCLUDED.telefono, "
+        "correo=EXCLUDED.correo, direccion=EXCLUDED.direccion, foto=EXCLUDED.foto",
+        (datos.usuario, datos.nombre, datos.dni, datos.telefono, datos.correo, datos.direccion, datos.foto)
+    )
     conn.commit()
+    c.close()
     conn.close()
-    return {'ok': True, 'mensaje': 'Perfil actualizado'}
+    return {"ok": True, "mensaje": "Perfil actualizado"}

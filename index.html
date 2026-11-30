@@ -134,7 +134,7 @@
           </div>
           <div style="overflow-x:auto;">
             <table>
-<thead><tr><th>Hora</th><th>Código</th><th>Estudiante</th><th>Grado</th><th>Estado</th></tr></thead>
+<thead><tr><th>Hora</th><th>Código</th><th>Estudiante</th><th>Grado</th><th>Estado</th><th id="col-accion-admin" style="display:none;">Acción</th></tr></thead>
 <tbody id="tabla-asistencia"></tbody>
 </table>
 </div>
@@ -145,7 +145,7 @@
 <h3 style="color:#0033CC;">Asistencia de mi Hijo(a)</h3>
 <div style="overflow-x:auto;">
 <table>
-<thead><tr><th>Fecha</th><th>Hora</th><th>Estudiante</th><th>Grado</th><th>Estado</th></tr></thead>
+<thead><tr><th>Fecha</th><th>Hora</th><th>Estudiante</th><th>Grado</th><th>Estado</th><th id="col-accion-admin" style="display:none;">Acción</th></tr></thead>
 <tbody id="tabla-padre"></tbody>
 </table>
 </div>
@@ -865,6 +865,105 @@ var data = await res.json();
 alert(data.mensaje);
 if (data.ok) e.target.reset();
 }
+async function cargarAsistenciasBD() {
+  const res = await fetch('/api/asistencias');
+  const data = await res.json();
+  if (!data.ok) return;
+
+  const esAdmin = (localStorage.getItem('usuario') === 'MikeSanchez');
+  const thAccion = document.getElementById('col-accion-admin');
+  if (thAccion) thAccion.style.display = esAdmin ? '' : 'none';
+
+  const tbody = document.querySelector('#tabla-asistencias tbody'); // ajusta al ID de tu tbody
+  if (!tbody) return;
+  tbody.innerHTML = '';
+
+  data.registros.forEach(r => {
+    const btnBorrar = esAdmin
+      ? `<td><button onclick="eliminarRegistro(${r.id})" style="background:#dc2626;color:#fff;border:none;padding:5px 9px;border-radius:6px;cursor:pointer;">🗑️</button></td>`
+      : '';
+    tbody.innerHTML += `
+      <tr id="fila-ast-${r.id}">
+        <td>${r.hora}</td>
+        <td>${r.codigo}</td>
+        <td>${r.nombre}</td>
+        <td>${r.grado}</td>
+        <td>${r.estado}</td>
+        ${btnBorrar}
+      </tr>`;
+  });
+}
+
+async function eliminarRegistro(id) {
+  if (!confirm('¿Seguro que deseas eliminar este registro de la base de datos?')) return;
+  const solicitante = localStorage.getItem('usuario') || '';
+  const res = await fetch(`/api/asistencia/${id}?solicitante=${encodeURIComponent(solicitante)}`, {
+    method: 'DELETE'
+  });
+  const data = await res.json();
+  if (data.ok) {
+    const fila = document.getElementById(`fila-ast-${id}`);
+    if (fila) fila.remove();
+    alert('Registro eliminado correctamente de Neon.');
+  } else {
+    alert(data.mensaje);
+  }
+}
+
+</script>
+<script>
+async function cargarAsistenciasBD() {
+  const thAccion = document.getElementById('col-accion-admin');
+  if (!thAccion) return;
+  const tabla = thAccion.closest('table');
+  const tbody = tabla ? tabla.querySelector('tbody') : null;
+  if (!tbody) return;
+
+  const usuarioActual = localStorage.getItem('usuario') || localStorage.getItem('user') || '';
+  const esAdmin = (usuarioActual === 'MikeSanchez');
+  thAccion.style.display = esAdmin ? '' : 'none';
+
+  const res = await fetch('/api/asistencias');
+  const data = await res.json();
+  if (!data.ok) return;
+
+  tbody.innerHTML = '';
+  data.registros.forEach(r => {
+    const btnBorrar = esAdmin
+      ? `<td><button type="button" onclick="eliminarRegistro(${r.id})" style="background:#dc2626;color:#fff;border:none;padding:6px 10px;border-radius:6px;cursor:pointer;">🗑️</button></td>`
+      : '';
+    tbody.innerHTML += `
+      <tr id="fila-ast-${r.id}">
+        <td>${r.hora}</td>
+        <td>${r.codigo}</td>
+        <td>${r.nombre}</td>
+        <td>${r.grado}</td>
+        <td>${r.estado}</td>
+        ${btnBorrar}
+      </tr>`;
+  });
+}
+
+async function eliminarRegistro(id) {
+  if (!confirm('¿Eliminar este registro permanentemente de la base de datos?')) return;
+  const solicitante = localStorage.getItem('usuario') || localStorage.getItem('user') || '';
+  const res = await fetch(`/api/asistencia/${id}?solicitante=${encodeURIComponent(solicitante)}`, {
+    method: 'DELETE'
+  });
+  const data = await res.json();
+  if (data.ok) {
+    const fila = document.getElementById(`fila-ast-${id}`);
+    if (fila) fila.remove();
+    alert('Registro eliminado de Neon.');
+  } else {
+    alert(data.mensaje);
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  setTimeout(cargarAsistenciasBD, 1000);
+});
+setInterval(cargarAsistenciasBD, 15000);
 </script>
 </body>
 </html>
