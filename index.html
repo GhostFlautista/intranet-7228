@@ -916,136 +916,7 @@ async function eliminarRegistro(id) {
 
 <script>
 (function() {
-  const API_BASE = window.location.origin.startsWith('http') && !window.location.origin.includes('localhost')
-    ? ''
-    : 'https://onrender.com';
-
-  let registrosCache = [];
-
-  function esAdministrador() {
-    const u = (localStorage.getItem('usuario') || localStorage.getItem('user') || sessionStorage.getItem('usuario') || '').trim();
-    return u === 'MikeSanchez';
-  }
-
-  window.eliminarRegistroAdmin = async function(id, btn) {
-    if (!esAdministrador()) return;
-    if (!confirm('¿Eliminar este registro de Neon? Esto desbloqueará el QR del alumno para hoy.')) return;
-    btn.disabled = true;
-    btn.textContent = '⏳';
-    try {
-      const res = await fetch(`${API_BASE}/api/asistencia/${id}?solicitante=MikeSanchez`, { method: 'DELETE' });
-      const data = await res.json();
-      if (data.ok) {
-        registrosCache = registrosCache.filter(r => r.id !== id);
-        renderizarTablaFiltrada();
-      } else {
-        alert(data.mensaje || 'No se pudo eliminar.');
-        btn.disabled = false;
-        btn.textContent = '🗑️';
-      }
-    } catch (e) {
-      alert('Error de conexión.');
-      btn.disabled = false;
-      btn.textContent = '🗑️';
-    }
-  };
-
-  function crearBarraFiltros(tabla) {
-    if (document.getElementById('panel-filtros-neon')) return;
-    const panel = document.createElement('div');
-    panel.id = 'panel-filtros-neon';
-    panel.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:center;background:#f1f5f9;padding:8px;border-radius:8px;';
-    panel.innerHTML = `
-      <input type="date" id="filtro-fecha-ast" style="padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:14px;background:#fff;color:#0f172a;">
-      <button type="button" id="btn-ver-todos-ast" style="padding:7px 12px;border:none;border-radius:6px;background:#1e3a8a;color:#fff;font-size:13px;font-weight:bold;cursor:pointer;">Ver Todo</button>
-      <input type="text" id="buscador-admin-ast" placeholder="🔍 Buscar alumno, DNI o salón..." style="flex:1;min-width:150px;padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:14px;">
-      <span id="contador-registros-ast" style="font-size:12px;font-weight:bold;color:#334155;"></span>
-    `;
-    tabla.parentNode.insertBefore(panel, tabla);
-
-    document.getElementById('filtro-fecha-ast').addEventListener('change', renderizarTablaFiltrada);
-    document.getElementById('buscador-admin-ast').addEventListener('input', renderizarTablaFiltrada);
-    document.getElementById('btn-ver-todos-ast').addEventListener('click', () => {
-      document.getElementById('filtro-fecha-ast').value = '';
-      document.getElementById('buscador-admin-ast').value = '';
-      renderizarTablaFiltrada();
-    });
-  }
-
-  function renderizarTablaFiltrada() {
-    const thAccion = document.getElementById('col-accion-admin');
-    if (!thAccion) return;
-    const tabla = thAccion.closest('table');
-    const tbody = tabla ? tabla.querySelector('tbody') : null;
-    if (!tbody) return;
-
-    const admin = esAdministrador();
-    thAccion.style.display = admin ? '' : 'none';
-
-    const fechaSel = (document.getElementById('filtro-fecha-ast')?.value || '').trim();
-    const textoSel = (document.getElementById('buscador-admin-ast')?.value || '').toLowerCase().trim();
-
-    const filtrados = registrosCache.filter(r => {
-      const okFecha = !fechaSel || (r.fecha === fechaSel);
-      const textoFila = `${r.fecha} ${r.hora} ${r.hora_salida} ${r.codigo} ${r.nombre} ${r.grado} ${r.estado}`.toLowerCase();
-      return okFecha && (!textoSel || textoFila.includes(textoSel));
-    });
-
-    const contador = document.getElementById('contador-registros-ast');
-    if (contador) contador.textContent = `Total: ${filtrados.length} de ${registrosCache.length}`;
-
-    tbody.innerHTML = '';
-    if (filtrados.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="${admin ? 8 : 7}" style="text-align:center;padding:12px;color:#64748b;">No hay registros para mostrar.</td></tr>`;
-      return;
-    }
-
-    filtrados.forEach(r => {
-      const tdBorrar = admin
-        ? `<td style="text-align:center;"><button type="button" onclick="eliminarRegistroAdmin(${r.id}, this)" style="background:#dc2626;color:#fff;border:none;padding:6px 10px;border-radius:6px;cursor:pointer;">🗑️</button></td>`
-        : '';
-      const tr = document.createElement('tr');
-      tr.innerHTML = `
-        <td>${r.fecha}</td>
-        <td>${r.hora}</td>
-        <td>${r.hora_salida || '--:--:--'}</td>
-        <td>${r.codigo}</td>
-        <td>${r.nombre}</td>
-        <td>${r.grado}</td>
-        <td>${r.estado}</td>
-        ${tdBorrar}
-      `;
-      tbody.appendChild(tr);
-    });
-  }
-
-  window.sincronizarDesdeNeon = async function() {
-    const thAccion = document.getElementById('col-accion-admin');
-    if (!thAccion) return;
-    const tabla = thAccion.closest('table');
-    if (tabla) crearBarraFiltros(tabla);
-
-    try {
-      const res = await fetch(`${API_BASE}/api/asistencias`);
-      const data = await res.json();
-      if (data.ok && Array.isArray(data.registros)) {
-        registrosCache = data.registros;
-        renderizarTablaFiltrada();
-      }
-    } catch (e) {
-      console.warn('Error sincronizando Neon:', e);
-    }
-  };
-
-  document.addEventListener('DOMContentLoaded', () => {
-    setTimeout(window.sincronizarDesdeNeon, 500);
-  });
-  setInterval(window.sincronizarDesdeNeon, 6000);
-})();
-</script>
-<script>
-(function() {
-  const API_BASE = 'https://onrender.com';
+  const API_BASE = window.location.origin;
   let registrosCache = [];
 
   function esAdministrador() {
@@ -1057,6 +928,27 @@ async function eliminarRegistro(id) {
     const sel = document.getElementById('filtro-turno-resumen');
     if (sel) return sel.value;
     return (new Date().getHours() >= 12) ? 'Tarde' : 'Mañana';
+  }
+
+  function obtenerTablaPrincipal() {
+    const tablas = document.querySelectorAll('table');
+    return tablas.length > 0 ? tablas : null;
+  }
+
+  function prepararEncabezados(tabla) {
+    const trHead = tabla.querySelector('thead tr');
+    if (!trHead || trHead.dataset.neonListo === '1') return;
+    const admin = esAdministrador();
+    trHead.innerHTML =
+      '<th>Fecha</th>' +
+      '<th>Entrada</th>' +
+      '<th>Salida</th>' +
+      '<th>Código</th>' +
+      '<th>Estudiante</th>' +
+      '<th>Grado</th>' +
+      '<th>Estado</th>' +
+      (admin ? '<th id="col-accion-admin">Acción</th>' : '');
+    trHead.dataset.neonListo = '1';
   }
 
   window.eliminarRegistroAdmin = async function(id, tipo, btn) {
@@ -1071,7 +963,7 @@ async function eliminarRegistro(id) {
     btn.innerHTML = '⏳';
 
     try {
-      const res = await fetch(`${API_BASE}/api/asistencia/${id}?solicitante=MikeSanchez&tipo=${tipo}`, { method: 'DELETE' });
+      const res = await fetch(API_BASE + '/api/asistencia/' + id + '?solicitante=MikeSanchez&tipo=' + tipo, { method: 'DELETE' });
       const data = await res.json();
       if (data.ok) {
         await window.sincronizarDesdeNeon();
@@ -1081,53 +973,51 @@ async function eliminarRegistro(id) {
         btn.innerHTML = orig;
       }
     } catch (e) {
-      alert('Error de red al eliminar.');
+      alert('Error de red.');
       btn.disabled = false;
       btn.innerHTML = orig;
     }
   };
 
   function crearPanelResumenYFiltros(tabla) {
-    if (document.getElementById('panel-filtros-neon')) return;
+    if (document.getElementById('panel-resumen-faltas')) return;
     const turnoDefecto = (new Date().getHours() >= 12) ? 'Tarde' : 'Mañana';
 
     const resumenBox = document.createElement('div');
     resumenBox.id = 'panel-resumen-faltas';
-    resumenBox.style.cssText = 'margin-bottom:12px;background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;padding:10px;';
-    resumenBox.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-        <span style="font-weight:bold;color:#1e3a8a;font-size:14px;">📊 Resumen por Turno</span>
-        <select id="filtro-turno-resumen" style="padding:5px 10px;border:1px solid #94a3b8;border-radius:6px;font-weight:bold;font-size:13px;background:#f8fafc;color:#0f172a;">
-          <option value="Mañana" ${turnoDefecto === 'Mañana' ? 'selected' : ''}>☀️ Mañana (Sec. A-C)</option>
-          <option value="Tarde" ${turnoDefecto === 'Tarde' ? 'selected' : ''}>🌤️ Tarde (Sec. D-F)</option>
-        </select>
-      </div>
-      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center;">
-        <div style="background:#dcfce7;border:1px solid #86efac;border-radius:8px;padding:8px;">
-          <div style="font-size:11px;color:#166534;font-weight:bold;">PUNTUALES</div>
-          <div id="cnt-puntuales-neon" style="font-size:22px;font-weight:900;color:#15803d;">0</div>
-        </div>
-        <div style="background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;padding:8px;">
-          <div style="font-size:11px;color:#92400e;font-weight:bold;">TARDANZAS</div>
-          <div id="cnt-tardanzas-neon" style="font-size:22px;font-weight:900;color:#b45309;">0</div>
-        </div>
-        <div style="background:#fee2e2;border:1px solid #fca5a5;border-radius:8px;padding:8px;">
-          <div style="font-size:11px;color:#991b1b;font-weight:bold;">FALTAS</div>
-          <div id="cnt-faltas-neon" style="font-size:22px;font-weight:900;color:#dc2626;">0</div>
-        </div>
-      </div>
-      <div id="subtexto-esperados-neon" style="text-align:right;font-size:11px;color:#64748b;margin-top:5px;">Cargando conteo...</div>
-    `;
+    resumenBox.style.cssText = 'margin:10px 0;background:#ffffff;border:1px solid #cbd5e1;border-radius:10px;padding:10px;';
+    resumenBox.innerHTML =
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
+        '<span style="font-weight:bold;color:#1e3a8a;font-size:14px;">📊 Resumen por Turno</span>' +
+        '<select id="filtro-turno-resumen" style="padding:5px 10px;border:1px solid #94a3b8;border-radius:6px;font-weight:bold;font-size:13px;background:#f8fafc;color:#0f172a;">' +
+          '<option value="Mañana" ' + (turnoDefecto === 'Mañana' ? 'selected' : '') + '>☀️ Mañana (Sec. A-C)</option>' +
+          '<option value="Tarde" ' + (turnoDefecto === 'Tarde' ? 'selected' : '') + '>🌤️ Tarde (Sec. D-F)</option>' +
+        '</select>' +
+      '</div>' +
+      '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center;">' +
+        '<div style="background:#dcfce7;border:1px solid #86efac;border-radius:8px;padding:8px;">' +
+          '<div style="font-size:11px;color:#166534;font-weight:bold;">PUNTUALES</div>' +
+          '<div id="cnt-puntuales-neon" style="font-size:22px;font-weight:900;color:#15803d;">0</div>' +
+        '</div>' +
+        '<div style="background:#fef3c7;border:1px solid #fcd34d;border-radius:8px;padding:8px;">' +
+          '<div style="font-size:11px;color:#92400e;font-weight:bold;">TARDANZAS</div>' +
+          '<div id="cnt-tardanzas-neon" style="font-size:22px;font-weight:900;color:#b45309;">0</div>' +
+        '</div>' +
+        '<div style="background:#fee2e2;border:1px solid #fca5a5;border-radius:8px;padding:8px;">' +
+          '<div style="font-size:11px;color:#991b1b;font-weight:bold;">FALTAS</div>' +
+          '<div id="cnt-faltas-neon" style="font-size:22px;font-weight:900;color:#dc2626;">0</div>' +
+        '</div>' +
+      '</div>' +
+      '<div id="subtexto-esperados-neon" style="text-align:right;font-size:11px;color:#64748b;margin-top:5px;">Cargando conteo...</div>';
 
     const panel = document.createElement('div');
     panel.id = 'panel-filtros-neon';
     panel.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:center;background:#f1f5f9;padding:8px;border-radius:8px;';
-    panel.innerHTML = `
-      <input type="date" id="filtro-fecha-ast" style="padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:14px;background:#fff;color:#0f172a;">
-      <button type="button" id="btn-ver-todos-ast" style="padding:7px 12px;border:none;border-radius:6px;background:#1e3a8a;color:#fff;font-size:13px;font-weight:bold;cursor:pointer;">Ver Todo</button>
-      <input type="text" id="buscador-admin-ast" placeholder="🔍 Buscar alumno, DNI o salón..." style="flex:1;min-width:150px;padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:14px;">
-      <span id="contador-registros-ast" style="font-size:12px;font-weight:bold;color:#334155;"></span>
-    `;
+    panel.innerHTML =
+      '<input type="date" id="filtro-fecha-ast" style="padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:14px;background:#fff;color:#0f172a;">' +
+      '<button type="button" id="btn-ver-todos-ast" style="padding:7px 12px;border:none;border-radius:6px;background:#1e3a8a;color:#fff;font-size:13px;font-weight:bold;cursor:pointer;">Ver Todo</button>' +
+      '<input type="text" id="buscador-admin-ast" placeholder="🔍 Buscar alumno, DNI o salón..." style="flex:1;min-width:150px;padding:7px 10px;border:1px solid #cbd5e1;border-radius:6px;font-size:14px;">' +
+      '<span id="contador-registros-ast" style="font-size:12px;font-weight:bold;color:#334155;"></span>';
 
     tabla.parentNode.insertBefore(resumenBox, tabla);
     tabla.parentNode.insertBefore(panel, tabla);
@@ -1153,42 +1043,40 @@ async function eliminarRegistro(id) {
     const fechaSel = (document.getElementById('filtro-fecha-ast')?.value || '').trim();
     const turnoSel = obtenerTurnoActual();
     try {
-      const res = await fetch(`${API_BASE}/api/resumen-asistencia?fecha=${encodeURIComponent(fechaSel)}&turno=${encodeURIComponent(turnoSel)}`);
+      const res = await fetch(API_BASE + '/api/resumen-asistencia?fecha=' + encodeURIComponent(fechaSel) + '&turno=' + encodeURIComponent(turnoSel));
       const d = await res.json();
       if (!d.ok) return;
       document.getElementById('cnt-puntuales-neon').textContent = d.puntuales;
       document.getElementById('cnt-tardanzas-neon').textContent = d.tardanzas;
       document.getElementById('cnt-faltas-neon').textContent = d.faltas;
       document.getElementById('subtexto-esperados-neon').textContent =
-        `Fecha: ${d.fecha} | Turno ${d.turno} | Esperados: ${d.total_esperado} alumnos`;
+        'Fecha: ' + d.fecha + ' | Turno ' + d.turno + ' | Esperados: ' + d.total_esperado + ' alumnos';
     } catch (e) {}
   }
 
   function renderizarTablaFiltrada() {
-    const thAccion = document.getElementById('col-accion-admin');
-    if (!thAccion) return;
-    const tabla = thAccion.closest('table');
-    const tbody = tabla ? tabla.querySelector('tbody') : null;
+    const tabla = obtenerTablaPrincipal();
+    if (!tabla) return;
+    prepararEncabezados(tabla);
+    const tbody = tabla.querySelector('tbody');
     if (!tbody) return;
 
     const admin = esAdministrador();
-    thAccion.style.display = admin ? '' : 'none';
-
     const fechaSel = (document.getElementById('filtro-fecha-ast')?.value || '').trim();
     const textoSel = (document.getElementById('buscador-admin-ast')?.value || '').toLowerCase().trim();
 
     const filtrados = registrosCache.filter(r => {
       const okFecha = !fechaSel || (r.fecha === fechaSel);
-      const textoFila = `${r.fecha} ${r.hora} ${r.hora_salida} ${r.codigo} ${r.nombre} ${r.grado} ${r.estado}`.toLowerCase();
+      const textoFila = (r.fecha + ' ' + r.hora + ' ' + r.hora_salida + ' ' + r.codigo + ' ' + r.nombre + ' ' + r.grado + ' ' + r.estado).toLowerCase();
       return okFecha && (!textoSel || textoFila.includes(textoSel));
     });
 
     const contador = document.getElementById('contador-registros-ast');
-    if (contador) contador.textContent = `Mostrando: ${filtrados.length} de ${registrosCache.length}`;
+    if (contador) contador.textContent = 'Mostrando: ' + filtrados.length + ' de ' + registrosCache.length;
 
     tbody.innerHTML = '';
     if (filtrados.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="${admin ? 8 : 7}" style="text-align:center;padding:12px;color:#64748b;">No hay registros para mostrar.</td></tr>`;
+      tbody.innerHTML = '<tr><td colspan="' + (admin ? 8 : 7) + '" style="text-align:center;padding:12px;color:#64748b;">No hay registros para mostrar.</td></tr>';
       return;
     }
 
@@ -1197,41 +1085,39 @@ async function eliminarRegistro(id) {
       let tdBorrar = '';
       if (admin) {
         const btnSalida = tieneSalida
-          ? `<button type="button" onclick="eliminarRegistroAdmin(${r.id}, 'salida', this)" style="background:#d97706;color:#fff;border:none;padding:5px 7px;border-radius:6px;cursor:pointer;font-size:12px;margin-right:4px;">↩️ Salida</button>`
+          ? '<button type="button" onclick="eliminarRegistroAdmin(' + r.id + ', 'salida', this)" style="background:#d97706;color:#fff;border:none;padding:5px 7px;border-radius:6px;cursor:pointer;font-size:12px;margin-right:4px;">↩️ Salida</button>'
           : '';
-        const btnTodo = `<button type="button" onclick="eliminarRegistroAdmin(${r.id}, 'todo', this)" style="background:#dc2626;color:#fff;border:none;padding:5px 8px;border-radius:6px;cursor:pointer;font-size:12px;">🗑️</button>`;
-        tdBorrar = `<td style="text-align:center;white-space:nowrap;">${btnSalida}${btnTodo}</td>`;
+        const btnTodo = '<button type="button" onclick="eliminarRegistroAdmin(' + r.id + ', 'todo', this)" style="background:#dc2626;color:#fff;border:none;padding:5px 8px;border-radius:6px;cursor:pointer;font-size:12px;">🗑️</button>';
+        tdBorrar = '<td style="text-align:center;white-space:nowrap;">' + btnSalida + btnTodo + '</td>';
       }
 
       const tr = document.createElement('tr');
-      tr.innerHTML = `
-        <td>${r.fecha}</td>
-        <td>${r.hora}</td>
-        <td>${r.hora_salida || '--:--:--'}</td>
-        <td>${r.codigo}</td>
-        <td>${r.nombre}</td>
-        <td>${r.grado}</td>
-        <td>${r.estado}</td>
-        ${tdBorrar}
-      `;
+      tr.innerHTML =
+        '<td>' + r.fecha + '</td>' +
+        '<td>' + r.hora + '</td>' +
+        '<td>' + (r.hora_salida || '--:--:--') + '</td>' +
+        '<td>' + r.codigo + '</td>' +
+        '<td>' + r.nombre + '</td>' +
+        '<td>' + r.grado + '</td>' +
+        '<td>' + r.estado + '</td>' +
+        tdBorrar;
       tbody.appendChild(tr);
     });
   }
 
   window.sincronizarDesdeNeon = async function() {
-    const thAccion = document.getElementById('col-accion-admin');
-    if (!thAccion) return;
-    const tabla = thAccion.closest('table');
-    if (tabla) crearPanelResumenYFiltros(tabla);
-
+    const tabla = obtenerTablaPrincipal();
+    if (!tabla) return;
+    crearPanelResumenYFiltros(tabla);
     await actualizarContadoresNeon();
 
     try {
-      const res = await fetch(`${API_BASE}/api/asistencias`);
+      const res = await fetch(API_BASE + '/api/asistencias');
       const data = await res.json();
       if (data.ok && Array.isArray(data.registros)) {
         registrosCache = data.registros;
-      renderizarTablaFiltrada();
+        renderizarTablaFiltrada();
+      }
     } catch (e) {}
   };
 
@@ -1239,5 +1125,4 @@ async function eliminarRegistro(id) {
   setInterval(window.sincronizarDesdeNeon, 8000);
 })();
 </script>
-</body>
-</html>
+</body></html>
