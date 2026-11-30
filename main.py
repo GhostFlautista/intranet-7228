@@ -181,6 +181,7 @@ def listar_asistencias():
         "COALESCE(a.grado || ' ' || a.seccion, 'Sin aula') AS grado, "
         "ast.fecha::text AS fecha, "
         "ast.hora_ingreso::text AS hora, "
+        "COALESCE(ast.hora_salida::text, '--:--:--') AS hora_salida, "
         "ast.estado || COALESCE(' (' || ast.observacion || ')', '') AS estado "
         "FROM asistencias ast "
         "JOIN estudiantes e ON ast.estudiante_id = e.id "
@@ -202,7 +203,6 @@ def registrar_asistencia(datos: AsistenciaReq):
         hora_actual = ahora_peru.time().replace(microsecond=0)
 
     hora_str = hora_actual.strftime("%H:%M:%S")
-    estado = evaluar_turno_y_estado(hora_actual, datos.turno)
     codigo_buscado = datos.codigo.strip()
 
     conn = get_db()
@@ -226,27 +226,71 @@ def registrar_asistencia(datos: AsistenciaReq):
     reg_id = reg_usr["id"] if reg_usr else None
 
     try:
+        # Verificar si el alumno ya tiene registro hoy
         c.execute(
-            "INSERT INTO asistencias (estudiante_id, fecha, hora_ingreso, estado, registrado_por, observacion) "
-            "VALUES (%s, %s, %s, %s, %s, %s) ON CONFLICT (estudiante_id, fecha) DO NOTHING RETURNING id",
-            (alumno["id"], fecha_actual, hora_actual, estado, reg_id, f"Turno {datos.turno}")
+            "SELECT id, hora_ingreso, hora_salida, estado FROM asistencias WHERE estudiante_id = %s AND fecha = %s",
+            (alumno["id"], fecha_actual)
         )
-        insertado = c.fetchone()
+        reg_hoy = c.fetchone()
+
+        # CASO A: Primer escaneo del día -> Registrar ENTRADA
+        if not reg_hoy:
+            estado = evaluar_turno_y_estado(hora_actual, datos.turno)
+            c.execute(
+                "INSERT INTO asistencias (estudiante_id, fecha, hora_ingreso, estado, registrado_por, observacion) "
+                "VALUES (%s, %s, %s, %s, %s, %s) RETURNING id",
+                (alumno["id"], fecha_actual, hora_actual, estado, reg_id, f"Turno {datos.turno}")
+            )
+            nuevo_id = c.fetchone()["id"]
+            conn.commit()
+            return {
+                "ok": True,
+                "id": nuevo_id,
+                "codigo": alumno["codigo_qr"],
+                "nombre": alumno["nombre_completo"],
+                "grado": alumno["aula"],
+                "hora": hora_str,
+                "estado": f"ENTRADA - {estado} (Turno {datos.turno})"
+            }
+
+        # CASO B: Ya tiene ENTRADA y SALIDA -> Bloqueado hasta mañana
+        if reg_hoy["hora_salida"] is not None:
+            return {
+                "ok": False,
+                "mensaje": f"Bloqueado hasta mañana: {alumno['nombre_completo']} ya registró entrada ({reg_hoy['hora_ingreso']}) y salida ({reg_hoy['hora_salida']}) hoy."
+            }
+
+        # CASO C: Tiene ENTRADA pero aún no SALIDA -> Calcular si pasaron 30 minutos
+        dt_ingreso = datetime.combine(fecha_actual, reg_hoy["hora_ingreso"])
+        dt_actual = datetime.combine(fecha_actual, hora_actual)
+        segundos_pasados = (dt_actual - dt_ingreso).total_seconds()
+
+        if segundos_pasados < 1800:  # 1800 segundos = 30 minutos
+            minutos_faltan = int((1800 - segundos_pasados) // 60) + 1
+            return {
+                "ok": False,
+                "mensaje": f"QR bloqueado por seguridad: faltan {minutos_faltan} min para poder marcar salida de {alumno['nombre_completo']}."
+            }
+
+        # Pasaron >= 30 minutos -> Registrar SALIDA automáticamente y bloquear hasta mañana
+        c.execute(
+            "UPDATE asistencias SET hora_salida = %s, observacion = COALESCE(observacion, '') || ' | Salida: ' || %s WHERE id = %s",
+            (hora_actual, hora_str, reg_hoy["id"])
+        )
         conn.commit()
-        if not insertado:
-            return {"ok": False, "mensaje": f"Ya se registró asistencia hoy para {alumno['nombre_completo']}"}
         return {
             "ok": True,
-            "id": insertado["id"],
+            "id": reg_hoy["id"],
             "codigo": alumno["codigo_qr"],
             "nombre": alumno["nombre_completo"],
             "grado": alumno["aula"],
             "hora": hora_str,
-            "estado": f"{estado} (Turno {datos.turno})"
+            "estado": f"SALIDA REGISTRADA ({hora_str}) - Bloqueado hasta mañana"
         }
     finally:
         c.close()
         conn.close()
+
 
 @app.delete("/api/asistencia/{asistencia_id}")
 def eliminar_asistencia(asistencia_id: int, solicitante: str = ""):
