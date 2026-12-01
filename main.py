@@ -229,7 +229,7 @@ def registrar_asistencia(datos: AsistenciaReq):
     try:
         # Verificar si el alumno ya tiene registro hoy
         c.execute(
-            "SELECT id, hora_ingreso, hora_salida, estado FROM asistencias WHERE estudiante_id = %s AND fecha = %s",
+            "SELECT id, hora_ingreso, hora_salida, estado FROM asistencias WHERE estudiante_id = %s AND fecha = %s AND COALESCE(visible_inicio, TRUE) = TRUE",
             (alumno["id"], fecha_actual)
         )
         reg_hoy = c.fetchone()
@@ -457,7 +457,7 @@ def resumen_asistencia_tiempo_real():
         FROM asistencias ast
         JOIN estudiantes e ON ast.estudiante_id = e.id
         LEFT JOIN aulas a ON e.aula_id = a.id
-        WHERE ast.fecha = %s
+        WHERE ast.fecha = %s AND COALESCE(ast.visible_inicio, TRUE) = TRUE
     """, (fecha_hoy,))
     hoy = c.fetchone() or {"puntuales": 0, "tardanzas": 0, "reg_manana": 0, "reg_tarde": 0}
 
