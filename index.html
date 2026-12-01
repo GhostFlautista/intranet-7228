@@ -118,7 +118,17 @@
       <div id="inicio-personal">
         <div style="display:flex;justify-content:space-between;align-items:center;margin:8px 0 6px 0;padding:6px 10px;background:#eff6ff;border-radius:8px;border:1px solid #bfdbfe;"><span style="font-size:12px;font-weight:bold;color:#1e3a8a;">📊 Resumen por Turno:</span><select id="filtro-turno-resumen" style="padding:4px 8px;border-radius:6px;border:1px solid #93c5fd;font-weight:bold;font-size:12px;color:#0f172a;background:#fff;"><option value="Mañana">☀️ Mañana (Sec. A-C)</option><option value="Tarde">🌤️ Tarde (Sec. D-F)</option></select></div><div class="stats" style="grid-template-columns:repeat(3,1fr);">
           <div class="stat-box"><div>Puntuales</div><div id="cont-puntual" class="stat-num">0</div></div>
-          <div class="stat-box tarde"><div>Tardanzas</div><div id="cont-tardanza" class="stat-num">0</div></div><div class="stat-box" style="border-color:#fca5a5;background:#fef2f2;"><div style="color:#991b1b;">Faltas</div><div id="cont-falta" class="stat-num" style="color:#dc2626;">0</div></div>
+          <div class="stat-box tarde"><div>Tardanzas</div><div id="cont-tardanza" class="stat-num">0</div></div><div class="stat-box" style="border-color:#fca5a5;background:#fef2f2;"><div style="color:#991b1b;">Faltas</div><div id="cont-falta" class="hidden">0</div>
+<div style="display:flex;justify-content:space-around;align-items:center;gap:6px;margin-top:4px;">
+  <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;padding:4px 8px;flex:1;text-align:center;">
+    <div style="font-size:10px;font-weight:bold;color:#1e3a8a;">☀ Mañana</div>
+    <div id="faltas-manana" style="font-size:20px;font-weight:bold;color:#dc2626;">0</div>
+  </div>
+  <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:4px 8px;flex:1;text-align:center;">
+    <div style="font-size:10px;font-weight:bold;color:#92400e;">🌤 Tarde</div>
+    <div id="faltas-tarde" style="font-size:20px;font-weight:bold;color:#d97706;">0</div>
+  </div>
+</div></div>
         </div>
 
         <div class="card">
@@ -947,10 +957,23 @@ window.sincronizarDesdeNeon = async function() {
       tbody.appendChild(tr);
     });
 
-    var elP = document.getElementById("cont-puntual");
-    var elT = document.getElementById("cont-tardanza");
-    if (elP) elP.textContent = pCount;
-    if (elT) elT.textContent = tCount;
+        // Actualizar contadores reales desde Neon (reinicia cada 12:00 AM hora Lima)
+    try {
+      var resSum = await fetch((typeof API_URL !== "undefined" ? API_URL : "") + "/api/resumen-asistencia?t=" + Date.now());
+      var sum = await resSum.json();
+      if (sum && sum.ok) {
+        var elP = document.getElementById("cont-puntual");
+        var elT = document.getElementById("cont-tardanza");
+        var elF = document.getElementById("cont-falta");
+        var elFM = document.getElementById("faltas-manana");
+        var elFT = document.getElementById("faltas-tarde");
+        if (elP) elP.textContent = sum.puntuales;
+        if (elT) elT.textContent = sum.tardanzas;
+        if (elF) elF.textContent = sum.faltas_total;
+        if (elFM) elFM.textContent = sum.faltas_manana;
+        if (elFT) elFT.textContent = sum.faltas_tarde;
+      }
+    } catch (eSum) {}
   } catch (err) {
     console.error("Error sincronizando registros:", err);
   }
