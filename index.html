@@ -865,198 +865,119 @@ var data = await res.json();
 alert(data.mensaje);
 if (data.ok) e.target.reset();
 }
-async function cargarAsistenciasBD() {
-  const res = await fetch('https://onrender.comasistencias');
-  const data = await res.json();
-  if (!data.ok) return;
-
-  const esAdmin = (localStorage.getItem('usuario') === 'MikeSanchez');
-  const thAccion = document.getElementById('col-accion-admin');
-  if (thAccion) thAccion.style.display = esAdmin ? '' : 'none';
-
-  const tbody = document.querySelector('#tabla-asistencias tbody'); // ajusta al ID de tu tbody
-  if (!tbody) return;
-  tbody.innerHTML = '';
-
-  data.registros.forEach(r => {
-    const btnBorrar = esAdmin
-      ? `<td><button onclick="eliminarRegistro(${r.id})" style="background:#dc2626;color:#fff;border:none;padding:5px 9px;border-radius:6px;cursor:pointer;">🗑️</button></td>`
-      : '';
-    tbody.innerHTML += `
-      <tr id="fila-ast-${r.id}">
-        <td>${r.hora}</td>
-        <td>${r.codigo}</td>
-        <td>${r.nombre}</td>
-        <td>${r.grado}</td>
-        <td>${r.estado}</td>
-        ${btnBorrar}
-      </tr>`;
-  });
+// === SINCRONIZACION Y TABLA EN INICIO (CORREGIDO) ===
+function esAdminMike() {
+  if (typeof usuarioActual !== "undefined" && usuarioActual === "MikeSanchez") return true;
+  try {
+    var s = JSON.parse(localStorage.getItem("intranet_7228_sesion") || "{}");
+    return s.usuario === "MikeSanchez";
+  } catch (e) { return false; }
 }
 
-async function eliminarRegistro(id) {
-  if (!confirm('¿Seguro que deseas eliminar este registro de la base de datos?')) return;
-  const solicitante = localStorage.getItem('usuario') || '';
-  const res = await fetch(`https://onrender.comasistencia/${id}?solicitante=${encodeURIComponent(solicitante)}`, {
-    method: 'DELETE'
-  });
-  const data = await res.json();
-  if (data.ok) {
-    const fila = document.getElementById(`fila-ast-${id}`);
-    if (fila) fila.remove();
-    alert('Registro eliminado correctamente de Neon.');
-  } else {
-    alert(data.mensaje);
-  }
-}
+window.sincronizarDesdeNeon = async function() {
+  try {
+    var res = await fetch((typeof API_URL !== "undefined" ? API_URL : "") + "/api/asistencias?t=" + Date.now());
+    var data = await res.json();
+    if (!data.ok || !Array.isArray(data.registros)) return;
 
-</script>
-
-
-
-<!-- PATCH_FINAL -->
-<script>
-(function() {
-  const API_BASE = window.location.origin;
-  let registrosCache = [];
-
-  function esAdministrador() {
-    const u = (localStorage.getItem('usuario') || localStorage.getItem('user') || sessionStorage.getItem('usuario') || '').trim();
-    return u === 'MikeSanchez';
-  }
-
-  function obtenerTurnoActual() {
-    const sel = document.getElementById('filtro-turno-resumen');
-    if (sel) return sel.value;
-    return (new Date().getHours() >= 12) ? 'Tarde' : 'Mañana';
-  }
-
-  window.eliminarRegistroAdmin = async function(id, tipo, btn) {
-    if (!esAdministrador()) return;
-    const msg = tipo === 'salida'
-      ? '¿Borrar SOLO la hora de SALIDA de este alumno?'
-      : '¿Eliminar TODO el registro (Entrada y Salida) de este alumno?';
-    if (!confirm(msg)) return;
-
-    btn.disabled = true;
-    const orig = btn.innerHTML;
-    btn.innerHTML = '⏳';
-
-    try {
-      const res = await fetch(API_BASE + '/api/asistencia/' + id + '?solicitante=MikeSanchez&tipo=' + tipo, { method: 'DELETE' });
-      const data = await res.json();
-      if (data.ok) {
-        await window.sincronizarDesdeNeon();
-      } else {
-        alert(data.mensaje || 'Error al eliminar.');
-        btn.disabled = false;
-        btn.innerHTML = orig;
-      }
-    } catch (e) {
-      alert('Error de red.');
-      btn.disabled = false;
-      btn.innerHTML = orig;
-    }
-  };
-
-  async function actualizarContadoresNeon() {
-    const fechaSel = (document.getElementById('filtro-fecha-ast')?.value || '').trim();
-    const turnoSel = obtenerTurnoActual();
-    try {
-      const res = await fetch(API_BASE + '/api/resumen-asistencia?fecha=' + encodeURIComponent(fechaSel) + '&turno=' + encodeURIComponent(turnoSel));
-      const d = await res.json();
-      if (!d.ok) return;
-      const elP = document.getElementById('cont-puntual');
-      const elT = document.getElementById('cont-tardanza');
-      const elF = document.getElementById('cont-falta');
-      if (elP) elP.textContent = d.puntuales;
-      if (elT) elT.textContent = d.tardanzas;
-      if (elF) elF.textContent = d.faltas;
-    } catch (e) {}
-  }
-
-  function renderizarTablaFiltrada() {
-    const tbody = document.getElementById('tabla-asistencia');
+    var tbody = document.getElementById("tabla-asistencia") || document.querySelector("#sec-inicio table tbody");
     if (!tbody) return;
 
-    const admin = esAdministrador();
-    const thAccion = document.getElementById('col-accion-admin');
-    if (thAccion) thAccion.style.display = admin ? '' : 'none';
+    var esAdmin = esAdminMike();
+    var pCount = 0;
+    var tCount = 0;
+    var hoyStr = new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD
 
-    const fechaSel = (document.getElementById('filtro-fecha-ast')?.value || '').trim();
-    const textoSel = (document.getElementById('buscador-admin-ast')?.value || '').toLowerCase().trim();
-
-    const filtrados = registrosCache.filter(r => {
-      const okFecha = !fechaSel || (r.fecha === fechaSel);
-      const textoFila = (r.fecha + ' ' + r.hora + ' ' + r.hora_salida + ' ' + r.codigo + ' ' + r.nombre + ' ' + r.grado + ' ' + r.estado).toLowerCase();
-      return okFecha && (!textoSel || textoFila.includes(textoSel));
-    });
-
-    tbody.innerHTML = '';
-    if (filtrados.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="' + (admin ? 8 : 7) + '" style="text-align:center;padding:12px;color:#64748b;">No hay registros para mostrar.</td></tr>';
-      return;
-    }
-
-    filtrados.forEach(r => {
-      const tieneSalida = r.hora_salida && r.hora_salida !== '--:--:--';
-      let tdBorrar = '';
-      if (admin) {
-        const btnSalida = tieneSalida
-          ? '<button type="button" onclick="eliminarRegistroAdmin(' + r.id + ', 'salida', this)" style="background:#d97706;color:#fff;border:none;padding:5px 7px;border-radius:6px;cursor:pointer;font-size:12px;margin-right:4px;">↩️ Salida</button>'
-          : '';
-        const btnTodo = '<button type="button" onclick="eliminarRegistroAdmin(' + r.id + ', 'todo', this)" style="background:#dc2626;color:#fff;border:none;padding:5px 8px;border-radius:6px;cursor:pointer;font-size:12px;">🗑️</button>';
-        tdBorrar = '<td style="text-align:center;white-space:nowrap;">' + btnSalida + btnTodo + '</td>';
+    tbody.innerHTML = "";
+    data.registros.forEach(function(r) {
+      if (r.fecha === hoyStr) {
+        if ((r.estado || "").indexOf("Tardanza") !== -1) tCount++;
+        else pCount++;
       }
 
-      const tr = document.createElement('tr');
+      var estStyle = (r.estado || "").indexOf("Tardanza") !== -1
+        ? "background:#fef3c7;color:#92400e;"
+        : "background:#dbeafe;color:#0033CC;";
+
+      var celdaAccion = "<td>-</td>";
+      if (esAdmin) {
+        var btnSalida = (r.hora_salida && r.hora_salida !== "--:--:--")
+          ? "<button onclick=\"eliminarRegistroAdmin(" + r.id + ", 'salida', this)\" title=\"Borrar solo salida\" style=\"background:#f59e0b;color:#fff;border:none;padding:4px 7px;border-radius:5px;cursor:pointer;margin-right:4px;font-size:11px;\">↩ Salida</button>"
+          : "";
+        var btnTodo = "<button onclick=\"eliminarRegistroAdmin(" + r.id + ", 'todo', this)\" title=\"Eliminar registro completo\" style=\"background:#dc2626;color:#fff;border:none;padding:4px 8px;border-radius:5px;cursor:pointer;font-size:11px;\">🗑️ Eliminar</button>";
+        celdaAccion = "<td style=\"white-space:nowrap;\">" + btnSalida + btnTodo + "</td>";
+      }
+
+      var tr = document.createElement("tr");
       tr.innerHTML =
-        '<td>' + r.fecha + '</td>' +
-        '<td>' + r.hora + '</td>' +
-        '<td>' + (r.hora_salida || '--:--:--') + '</td>' +
-        '<td>' + r.codigo + '</td>' +
-        '<td>' + r.nombre + '</td>' +
-        '<td>' + r.grado + '</td>' +
-        '<td>' + r.estado + '</td>' +
-        tdBorrar;
+        "<td>" + (r.fecha || "") + "</td>" +
+        "<td><b>" + (r.hora || "") + "</b></td>" +
+        "<td>" + (r.hora_salida || "--:--:--") + "</td>" +
+        "<td><b>" + (r.codigo || "") + "</b></td>" +
+        "<td>" + (r.nombre || "") + "</td>" +
+        "<td>" + (r.grado || "") + "</td>" +
+        "<td><span style=\"padding:3px 8px;border-radius:10px;font-size:11px;font-weight:bold;" + estStyle + "\">" + (r.estado || "") + "</span></td>" +
+        celdaAccion;
       tbody.appendChild(tr);
     });
+
+    var elP = document.getElementById("cont-puntual");
+    var elT = document.getElementById("cont-tardanza");
+    if (elP) elP.textContent = pCount;
+    if (elT) elT.textContent = tCount;
+  } catch (err) {
+    console.error("Error sincronizando registros:", err);
   }
+};
 
-  window.sincronizarDesdeNeon = async function() {
-    await actualizarContadoresNeon();
-    try {
-      const res = await fetch(API_BASE + '/api/asistencias');
-      const data = await res.json();
-      if (data.ok && Array.isArray(data.registros)) {
-        registrosCache = data.registros;
-        renderizarTablaFiltrada();
-      }
-    } catch (e) {}
-  };
+window.eliminarRegistroAdmin = async function(id, tipo, btn) {
+  if (!esAdminMike()) {
+    alert("Solo el administrador MikeSanchez puede eliminar registros.");
+    return;
+  }
+  var msg = tipo === "salida"
+    ? "¿Borrar SOLO la hora de SALIDA de este alumno?"
+    : "¿Eliminar TODO el registro (Entrada y Salida) de la base de datos?";
+  if (!confirm(msg)) return;
 
-  document.addEventListener('DOMContentLoaded', () => {
-    const selTurno = document.getElementById('filtro-turno-resumen');
-    if (selTurno) {
-      selTurno.value = (new Date().getHours() >= 12) ? 'Tarde' : 'Mañana';
-      selTurno.addEventListener('change', () => { actualizarContadoresNeon(); renderizarTablaFiltrada(); });
+  if (btn) { btn.disabled = true; btn.textContent = "⏳"; }
+  try {
+    var base = (typeof API_URL !== "undefined" ? API_URL : "");
+    var res = await fetch(base + "/api/asistencia/" + id + "?solicitante=MikeSanchez&tipo=" + tipo, { method: "DELETE" });
+    var data = await res.json();
+    if (data.ok) {
+      await window.sincronizarDesdeNeon();
+    } else {
+      alert(data.mensaje || "No se pudo eliminar.");
+      if (btn) { btn.disabled = false; btn.textContent = "🗑️ Eliminar"; }
     }
-    const fFecha = document.getElementById('filtro-fecha-ast');
-    if (fFecha) fFecha.addEventListener('change', () => { actualizarContadoresNeon(); renderizarTablaFiltrada(); });
-    const fBusc = document.getElementById('buscador-admin-ast');
-    if (fBusc) fBusc.addEventListener('input', renderizarTablaFiltrada);
-    const bTodos = document.getElementById('btn-ver-todos-ast');
-    if (bTodos) bTodos.addEventListener('click', () => {
-      if (fFecha) fFecha.value = '';
-      if (fBusc) fBusc.value = '';
-      actualizarContadoresNeon();
-      renderizarTablaFiltrada();
-    });
-    window.sincronizarDesdeNeon();
-    setTimeout(window.sincronizarDesdeNeon, 1200);
-    setTimeout(window.sincronizarDesdeNeon, 3000);
-  });
-  setInterval(window.sincronizarDesdeNeon, 7000);
-})();
+  } catch (e) {
+    alert("Error de conexión al eliminar.");
+    if (btn) { btn.disabled = false; btn.textContent = "🗑️ Eliminar"; }
+  }
+};
+
+// Recargar tabla automáticamente al abrir Inicio o después de escanear
+var _cambiarTabOrig = window.cambiarTab;
+window.cambiarTab = function(tab) {
+  if (typeof _cambiarTabOrig === "function") _cambiarTabOrig(tab);
+  if (tab === "inicio") window.sincronizarDesdeNeon();
+};
+
+var _procesarAsistenciaOrig = window.procesarAsistencia;
+window.procesarAsistencia = async function(cod) {
+  if (typeof _procesarAsistenciaOrig === "function") {
+    await _procesarAsistenciaOrig(cod);
+    await window.sincronizarDesdeNeon();
+  }
+};
+
+window.addEventListener("DOMContentLoaded", function() {
+  setTimeout(window.sincronizarDesdeNeon, 800);
+});
+setInterval(function() {
+  var secIni = document.getElementById("sec-inicio");
+  if (secIni && !secIni.classList.contains("hidden")) window.sincronizarDesdeNeon();
+}, 8000);
 </script>
 </body></html>
