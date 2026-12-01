@@ -49,6 +49,7 @@ def iniciar_bd():
             "VALUES (%s, %s, %s, %s, %s) ON CONFLICT (usuario) DO NOTHING",
             (dni, nombre, usr, clave, rol)
         )
+    c.execute("ALTER TABLE asistencias ADD COLUMN IF NOT EXISTS visible_inicio BOOLEAN DEFAULT TRUE")
     conn.commit()
     c.close()
     conn.close()
@@ -294,34 +295,56 @@ def registrar_asistencia(datos: AsistenciaReq):
 
 @app.delete("/api/asistencia/{asistencia_id}")
 def eliminar_asistencia(asistencia_id: int, solicitante: str = "", tipo: str = "todo"):
-    if solicitante != "MikeSanchez":
-        return {"ok": False, "mensaje": "Solo el administrador MikeSanchez puede eliminar registros."}
     conn = get_db()
     c = conn.cursor()
+    c.execute("SELECT rol FROM usuarios WHERE usuario = %s AND activo = TRUE", (solicitante,))
+    usr = c.fetchone()
+    if not usr:
+        c.close()
+        conn.close()
+        return {"ok": False, "mensaje": "Usuario no autorizado."}
+
+    es_admin = (solicitante == "MikeSanchez" or usr["rol"] == "Administrador")
+
     if tipo == "salida":
+        c.execute("SELECT fecha, hora_salida FROM asistencias WHERE id = %s", (asistencia_id,))
+        reg = c.fetchone()
+        if not reg or not reg["hora_salida"]:
+            c.close()
+            conn.close()
+            return {"ok": False, "mensaje": "El registro no tiene salida marcada."}
+
+        if not es_admin:
+            ahora_peru = datetime.now(ZoneInfo("America/Lima")).replace(tzinfo=None)
+            dt_salida = datetime.combine(reg["fecha"], reg["hora_salida"])
+            if (ahora_peru - dt_salida).total_seconds() > 21600:
+                c.close()
+                conn.close()
+                return {"ok": False, "mensaje": "Tiempo agotado: pasaron más de 6 horas desde la salida. Solo el administrador puede borrarla."}
+
         c.execute(
             "UPDATE asistencias SET hora_salida = NULL, "
             "observacion = SPLIT_PART(COALESCE(observacion, ''), ' | Salida:', 1) "
             "WHERE id = %s RETURNING id",
             (asistencia_id,)
         )
-        act = c.fetchone()
         conn.commit()
         c.close()
         conn.close()
-        if not act:
-            return {"ok": False, "mensaje": "No se encontró el registro."}
         return {"ok": True, "mensaje": "Salida eliminada. El ingreso del alumno se mantiene."}
     else:
-        c.execute("DELETE FROM asistencias WHERE id = %s RETURNING id", (asistencia_id,))
-        borrado = c.fetchone()
+        if not es_admin:
+            c.close()
+            conn.close()
+            return {"ok": False, "mensaje": "Solo el administrador MikeSanchez puede ocultar registros."}
+        c.execute("UPDATE asistencias SET visible_inicio = FALSE WHERE id = %s RETURNING id", (asistencia_id,))
+        oculto = c.fetchone()
         conn.commit()
         c.close()
         conn.close()
-        if not borrado:
-            return {"ok": False, "mensaje": "El registro no existe o ya fue eliminado."}
-        return {"ok": True, "mensaje": "Registro completo eliminado de la base de datos."}
-
+        if not oculto:
+            return {"ok": False, "mensaje": "No se encontró el registro."}
+        return {"ok": True, "mensaje": "Registro ocultado de la vista (se conserva respaldado en la base de datos)."}
 @app.get("/api/padre/asistencias/{usuario_padre}")
 def obtener_asistencias_padre(usuario_padre: str):
     conn = get_db()
@@ -404,32 +427,3 @@ def guardar_perfil(datos: PerfilModel):
     conn.close()
     return {"ok": True, "mensaje": "Perfil actualizado"}
 
-@app.delete("/api/asistencia/{asistencia_id}")
-def eliminar_asistencia(asistencia_id: int, solicitante: str = "", tipo: str = "todo"):
-    if solicitante != "MikeSanchez":
-        return {"ok": False, "mensaje": "Solo el administrador MikeSanchez puede eliminar registros."}
-    conn = get_db()
-    c = conn.cursor()
-    if tipo == "salida":
-        c.execute(
-            "UPDATE asistencias SET hora_salida = NULL, "
-            "observacion = SPLIT_PART(COALESCE(observacion, ''), ' | Salida:', 1) "
-            "WHERE id = %s RETURNING id",
-            (asistencia_id,)
-        )
-        act = c.fetchone()
-        conn.commit()
-        c.close()
-        conn.close()
-        if not act:
-            return {"ok": False, "mensaje": "No se encontró el registro."}
-        return {"ok": True, "mensaje": "Salida eliminada. El ingreso del alumno se mantiene."}
-    else:
-        c.execute("DELETE FROM asistencias WHERE id = %s RETURNING id", (asistencia_id,))
-        borrado = c.fetchone()
-        conn.commit()
-        c.close()
-        conn.close()
-        if not borrado:
-            return {"ok": False, "mensaje": "El registro no existe o ya fue eliminado."}
-        return {"ok": True, "mensaje": "Registro completo eliminado de la base de datos."}
