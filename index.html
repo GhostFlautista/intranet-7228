@@ -865,12 +865,33 @@ var data = await res.json();
 alert(data.mensaje);
 if (data.ok) e.target.reset();
 }
-// === SINCRONIZACION Y TABLA EN INICIO (CORREGIDO) ===
-function esAdminMike() {
-  if (typeof usuarioActual !== "undefined" && usuarioActual === "MikeSanchez") return true;
+// === SINCRONIZACION Y TABLA EN INICIO (REGLAS 6 HORAS Y OCULTADO) ===
+function obtenerSesionLocal() {
   try {
     var s = JSON.parse(localStorage.getItem("intranet_7228_sesion") || "{}");
-    return s.usuario === "MikeSanchez";
+    return {
+      usuario: (typeof usuarioActual !== "undefined" && usuarioActual) ? usuarioActual : (s.usuario || ""),
+      rol: (typeof rolActual !== "undefined" && rolActual) ? rolActual : (s.rol || "")
+    };
+  } catch (e) { return { usuario: "", rol: "" }; }
+}
+
+function esAdminMike() {
+  var s = obtenerSesionLocal();
+  return s.usuario === "MikeSanchez" || s.rol === "Administrador";
+}
+
+function esAuxiliarOAdmin() {
+  var s = obtenerSesionLocal();
+  return esAdminMike() || s.rol === "Auxiliar";
+}
+
+function dentroDe6HorasSalida(fechaStr, horaSalidaStr) {
+  if (!fechaStr || !horaSalidaStr || horaSalidaStr === "--:--:--") return false;
+  try {
+    var dtSalida = new Date(fechaStr + "T" + horaSalidaStr);
+    var diffMs = Date.now() - dtSalida.getTime();
+    return diffMs >= 0 && diffMs <= (6 * 60 * 60 * 1000); // 6 horas en ms
   } catch (e) { return false; }
 }
 
@@ -884,9 +905,10 @@ window.sincronizarDesdeNeon = async function() {
     if (!tbody) return;
 
     var esAdmin = esAdminMike();
+    var esAux = esAuxiliarOAdmin();
     var pCount = 0;
     var tCount = 0;
-    var hoyStr = new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD
+    var hoyStr = new Date().toLocaleDateString("en-CA");
 
     tbody.innerHTML = "";
     data.registros.forEach(function(r) {
@@ -899,14 +921,18 @@ window.sincronizarDesdeNeon = async function() {
         ? "background:#fef3c7;color:#92400e;"
         : "background:#dbeafe;color:#0033CC;";
 
-      var celdaAccion = "<td>-</td>";
-      if (esAdmin) {
-        var btnSalida = (r.hora_salida && r.hora_salida !== "--:--:--")
-          ? "<button onclick=\"eliminarRegistroAdmin(" + r.id + ", 'salida', this)\" title=\"Borrar solo salida\" style=\"background:#f59e0b;color:#fff;border:none;padding:4px 7px;border-radius:5px;cursor:pointer;margin-right:4px;font-size:11px;\">↩ Salida</button>"
-          : "";
-        var btnTodo = "<button onclick=\"eliminarRegistroAdmin(" + r.id + ", 'todo', this)\" title=\"Eliminar registro completo\" style=\"background:#dc2626;color:#fff;border:none;padding:4px 8px;border-radius:5px;cursor:pointer;font-size:11px;\">🗑️ Eliminar</button>";
-        celdaAccion = "<td style=\"white-space:nowrap;\">" + btnSalida + btnTodo + "</td>";
-      }
+      var tieneSalida = (r.hora_salida && r.hora_salida !== "--:--:--");
+      var puedeBorrarSalida = tieneSalida && (esAdmin || (esAux && dentroDe6HorasSalida(r.fecha, r.hora_salida)));
+
+      var btnSalida = puedeBorrarSalida
+        ? "<button onclick=\"eliminarRegistroAdmin(" + r.id + ", 'salida', this)\" title=\"Borrar solo hora de salida\" style=\"background:#f59e0b;color:#fff;border:none;padding:4px 7px;border-radius:5px;cursor:pointer;margin-right:4px;font-size:11px;\">↩ Salida</button>"
+        : "";
+
+      var btnOcultar = esAdmin
+        ? "<button onclick=\"eliminarRegistroAdmin(" + r.id + ", 'todo', this)\" title=\"Quitar de la vista (conserva en BD)\" style=\"background:#dc2626;color:#fff;border:none;padding:4px 8px;border-radius:5px;cursor:pointer;font-size:11px;\">🗑️ Eliminar</button>"
+        : "";
+
+      var contenidoAccion = (btnSalida + btnOcultar) || "-";
 
       var tr = document.createElement("tr");
       tr.innerHTML =
@@ -917,7 +943,7 @@ window.sincronizarDesdeNeon = async function() {
         "<td>" + (r.nombre || "") + "</td>" +
         "<td>" + (r.grado || "") + "</td>" +
         "<td><span style=\"padding:3px 8px;border-radius:10px;font-size:11px;font-weight:bold;" + estStyle + "\">" + (r.estado || "") + "</span></td>" +
-        celdaAccion;
+        "<td style=\"white-space:nowrap;\">" + contenidoAccion + "</td>";
       tbody.appendChild(tr);
     });
 
@@ -931,33 +957,32 @@ window.sincronizarDesdeNeon = async function() {
 };
 
 window.eliminarRegistroAdmin = async function(id, tipo, btn) {
-  if (!esAdminMike()) {
-    alert("Solo el administrador MikeSanchez puede eliminar registros.");
-    return;
-  }
+  var sesion = obtenerSesionLocal();
+  if (!sesion.usuario) return;
+
   var msg = tipo === "salida"
     ? "¿Borrar SOLO la hora de SALIDA de este alumno?"
-    : "¿Eliminar TODO el registro (Entrada y Salida) de la base de datos?";
+    : "¿Quitar este registro de la vista? (Seguirá guardado en la base de datos por respaldo)";
   if (!confirm(msg)) return;
 
+  var origText = btn ? btn.textContent : "";
   if (btn) { btn.disabled = true; btn.textContent = "⏳"; }
   try {
     var base = (typeof API_URL !== "undefined" ? API_URL : "");
-    var res = await fetch(base + "/api/asistencia/" + id + "?solicitante=MikeSanchez&tipo=" + tipo, { method: "DELETE" });
+    var res = await fetch(base + "/api/asistencia/" + id + "?solicitante=" + encodeURIComponent(sesion.usuario) + "&tipo=" + tipo, { method: "DELETE" });
     var data = await res.json();
     if (data.ok) {
       await window.sincronizarDesdeNeon();
     } else {
-      alert(data.mensaje || "No se pudo eliminar.");
-      if (btn) { btn.disabled = false; btn.textContent = "🗑️ Eliminar"; }
+      alert(data.mensaje || "Acción no permitida.");
+      if (btn) { btn.disabled = false; btn.textContent = origText; }
     }
   } catch (e) {
-    alert("Error de conexión al eliminar.");
-    if (btn) { btn.disabled = false; btn.textContent = "🗑️ Eliminar"; }
+    alert("Error de conexión.");
+    if (btn) { btn.disabled = false; btn.textContent = origText; }
   }
 };
 
-// Recargar tabla automáticamente al abrir Inicio o después de escanear
 var _cambiarTabOrig = window.cambiarTab;
 window.cambiarTab = function(tab) {
   if (typeof _cambiarTabOrig === "function") _cambiarTabOrig(tab);
