@@ -198,7 +198,7 @@
 <option value="Administrador">Administrador</option>
 <option value="Padre">Padre de Familia</option>
 </select>
-<input type="text" id="nuevo-codigo-hijo" placeholder="Si es Padre: Código QR del hijo (ej. ALU-7228-001)">
+<div id="grupo-codigo-hijo" class="hidden"><input type="text" id="nuevo-codigo-hijo" placeholder="Si es Padre: Código QR del hijo (ej. ALU-7228-001)"></div>
 <button type="submit" class="btn-primary">Guardar Usuario</button>
 </form>
 </div>
@@ -893,9 +893,12 @@ codigo_hijo: elHijo ? elHijo.value.trim() : ""
 });
 var data = await res.json();
 alert(data.mensaje);
-if (data.ok) e.target.reset();
+if (data.ok) { e.target.reset(); alternarCampoHijo(); }
 }
-// === SINCRONIZACION Y TABLA EN INICIO (REGLAS 6 HORAS Y OCULTADO) ===
+// === SINCRONIZACION Y FILTROS ACTIVOS EN INICIO ===
+var _cacheRegistrosInicio = [];
+var _idsEliminadosLocal = {};
+
 function obtenerSesionLocal() {
   try {
     var s = JSON.parse(localStorage.getItem("intranet_7228_sesion") || "{}");
@@ -919,81 +922,122 @@ function esAuxiliarOAdmin() {
 function dentroDe6HorasSalida(fechaStr, horaSalidaStr) {
   if (!fechaStr || !horaSalidaStr || horaSalidaStr === "--:--:--") return false;
   try {
-    var dtSalida = new Date(fechaStr + "T" + horaSalidaStr);
+    var horaLimpia = horaSalidaStr.split(".").trim();
+    if (horaLimpia.length === 5) horaLimpia += ":00";
+    var dtSalida = new Date(fechaStr.trim() + "T" + horaLimpia + "-05:00");
+    if (isNaN(dtSalida.getTime())) return false;
     var diffMs = Date.now() - dtSalida.getTime();
-    return diffMs >= 0 && diffMs <= (6 * 60 * 60 * 1000); // 6 horas en ms
+    return diffMs >= 0 && diffMs <= (6 * 60 * 60 * 1000);
   } catch (e) { return false; }
 }
 
+window.aplicarFiltrosInicio = function() {
+  var tbody = document.getElementById("tabla-asistencia") || document.querySelector("#sec-inicio table tbody");
+  if (!tbody) return;
+
+  // Leer todos los posibles controles de filtro en #sec-inicio
+  var elTurno = document.getElementById("filtro-turno-resumen") || document.getElementById("filtro-turno-ast");
+  var elFecha = document.getElementById("filtro-fecha-ast") || document.getElementById("filtro-excel-fecha") || document.querySelector("#sec-inicio input[type='date']");
+  var elGrado = document.getElementById("filtro-grado-ast") || document.getElementById("filtro-excel-grado") || document.querySelector("#sec-inicio select[id*='grado']");
+  var elTexto = document.getElementById("filtro-buscar-ast") || document.querySelector("#sec-inicio input[type='text'], #sec-inicio input[type='search']");
+
+  var valTurno = elTurno ? elTurno.value.trim().toLowerCase() : "";
+  var valFecha = elFecha ? elFecha.value.trim() : "";
+  var valGrado = elGrado ? elGrado.value.trim().toLowerCase() : "";
+  var valTexto = elTexto ? elTexto.value.trim().toLowerCase() : "";
+
+  var esAdmin = esAdminMike();
+  var esAux = esAuxiliarOAdmin();
+
+  var filtrados = _cacheRegistrosInicio.filter(function(r) {
+    if (_idsEliminadosLocal[r.id]) return false;
+
+    if (valFecha && (r.fecha || "") !== valFecha) return false;
+
+    if (valTurno && valTurno !== "todos" && valTurno !== "ambos") {
+      var sec = (r.seccion || (r.grado || "").trim().slice(-1)).toUpperCase();
+      if (valTurno.indexOf("mañana") !== -1 || valTurno.indexOf("manana") !== -1) {
+        if (["A", "B", "C"].indexOf(sec) === -1) return false;
+      } else if (valTurno.indexOf("tarde") !== -1) {
+        if (["D", "E", "F"].indexOf(sec) === -1) return false;
+      }
+    }
+
+    if (valGrado && valGrado !== "todos") {
+      if ((r.grado || "").toLowerCase().indexOf(valGrado) === -1) return false;
+    }
+
+    if (valTexto) {
+      var blob = ((r.nombre || "") + " " + (r.codigo || "") + " " + (r.grado || "") + " " + (r.estado || "")).toLowerCase();
+      if (blob.indexOf(valTexto) === -1) return false;
+    }
+
+    return true;
+  });
+
+  tbody.innerHTML = "";
+  if (filtrados.length === 0) {
+    tbody.innerHTML = "<tr><td colspan='8' style='text-align:center;color:#64748b;padding:14px;'>No hay registros para los filtros seleccionados.</td></tr>";
+    return;
+  }
+
+  filtrados.forEach(function(r) {
+    var estStyle = (r.estado || "").indexOf("Tardanza") !== -1
+      ? "background:#fef3c7;color:#92400e;"
+      : "background:#dbeafe;color:#0033CC;";
+
+    var tieneSalida = (r.hora_salida && r.hora_salida !== "--:--:--");
+    var puedeBorrarSalida = tieneSalida && (esAdmin || (esAux && dentroDe6HorasSalida(r.fecha, r.hora_salida)));
+
+    var btnSalida = puedeBorrarSalida
+      ? "<button onclick=\"eliminarRegistroAdmin(" + r.id + ", 'salida', this)\" title=\"Borrar solo salida\" style=\"background:#f59e0b;color:#fff;border:none;padding:4px 7px;border-radius:5px;cursor:pointer;margin-right:4px;font-size:11px;\">↩ Salida</button>"
+      : "";
+
+    var btnOcultar = esAdmin
+      ? "<button onclick=\"eliminarRegistroAdmin(" + r.id + ", 'todo', this)\" title=\"Eliminar de la vista\" style=\"background:#dc2626;color:#fff;border:none;padding:4px 8px;border-radius:5px;cursor:pointer;font-size:11px;\">🗑️ Eliminar</button>"
+      : "";
+
+    var contenidoAccion = (btnSalida + btnOcultar) || "-";
+
+    var tr = document.createElement("tr");
+    tr.id = "fila-registro-" + r.id;
+    tr.innerHTML =
+      "<td>" + (r.fecha || "") + "</td>" +
+      "<td><b>" + (r.hora || "") + "</b></td>" +
+      "<td>" + (r.hora_salida || "--:--:--") + "</td>" +
+      "<td><b>" + (r.codigo || "") + "</b></td>" +
+      "<td>" + (r.nombre || "") + "</td>" +
+      "<td>" + (r.grado || "") + "</td>" +
+      "<td><span style=\"padding:3px 8px;border-radius:10px;font-size:11px;font-weight:bold;" + estStyle + "\">" + (r.estado || "") + "</span></td>" +
+      "<td style=\"white-space:nowrap;\">" + contenidoAccion + "</td>";
+    tbody.appendChild(tr);
+  });
+};
+
 window.sincronizarDesdeNeon = async function() {
   try {
-    var res = await fetch((typeof API_URL !== "undefined" ? API_URL : "") + "/api/asistencias?t=" + Date.now());
+    var base = (typeof API_URL !== "undefined" ? API_URL : "");
+    var res = await fetch(base + "/api/asistencias?t=" + Date.now());
     var data = await res.json();
-    if (!data.ok || !Array.isArray(data.registros)) return;
+    if (data.ok && Array.isArray(data.registros)) {
+      _cacheRegistrosInicio = data.registros.filter(function(r) { return !_idsEliminadosLocal[r.id]; });
+      window.aplicarFiltrosInicio();
+    }
 
-    var tbody = document.getElementById("tabla-asistencia") || document.querySelector("#sec-inicio table tbody");
-    if (!tbody) return;
-
-    var esAdmin = esAdminMike();
-    var esAux = esAuxiliarOAdmin();
-    var pCount = 0;
-    var tCount = 0;
-    var hoyStr = new Date().toLocaleDateString("en-CA");
-
-    tbody.innerHTML = "";
-    data.registros.forEach(function(r) {
-      if (r.fecha === hoyStr) {
-        if ((r.estado || "").indexOf("Tardanza") !== -1) tCount++;
-        else pCount++;
-      }
-
-      var estStyle = (r.estado || "").indexOf("Tardanza") !== -1
-        ? "background:#fef3c7;color:#92400e;"
-        : "background:#dbeafe;color:#0033CC;";
-
-      var tieneSalida = (r.hora_salida && r.hora_salida !== "--:--:--");
-      var puedeBorrarSalida = tieneSalida && (esAdmin || (esAux && dentroDe6HorasSalida(r.fecha, r.hora_salida)));
-
-      var btnSalida = puedeBorrarSalida
-        ? "<button onclick=\"eliminarRegistroAdmin(" + r.id + ", 'salida', this)\" title=\"Borrar solo hora de salida\" style=\"background:#f59e0b;color:#fff;border:none;padding:4px 7px;border-radius:5px;cursor:pointer;margin-right:4px;font-size:11px;\">↩ Salida</button>"
-        : "";
-
-      var btnOcultar = esAdmin
-        ? "<button onclick=\"eliminarRegistroAdmin(" + r.id + ", 'todo', this)\" title=\"Quitar de la vista (conserva en BD)\" style=\"background:#dc2626;color:#fff;border:none;padding:4px 8px;border-radius:5px;cursor:pointer;font-size:11px;\">🗑️ Eliminar</button>"
-        : "";
-
-      var contenidoAccion = (btnSalida + btnOcultar) || "-";
-
-      var tr = document.createElement("tr");
-      tr.innerHTML =
-        "<td>" + (r.fecha || "") + "</td>" +
-        "<td><b>" + (r.hora || "") + "</b></td>" +
-        "<td>" + (r.hora_salida || "--:--:--") + "</td>" +
-        "<td><b>" + (r.codigo || "") + "</b></td>" +
-        "<td>" + (r.nombre || "") + "</td>" +
-        "<td>" + (r.grado || "") + "</td>" +
-        "<td><span style=\"padding:3px 8px;border-radius:10px;font-size:11px;font-weight:bold;" + estStyle + "\">" + (r.estado || "") + "</span></td>" +
-        "<td style=\"white-space:nowrap;\">" + contenidoAccion + "</td>";
-      tbody.appendChild(tr);
-    });
-
-        // Actualizar contadores reales desde Neon (reinicia cada 12:00 AM hora Lima)
-    try {
-      var resSum = await fetch((typeof API_URL !== "undefined" ? API_URL : "") + "/api/resumen-asistencia?t=" + Date.now());
-      var sum = await resSum.json();
-      if (sum && sum.ok) {
-        var elP = document.getElementById("cont-puntual");
-        var elT = document.getElementById("cont-tardanza");
-        var elF = document.getElementById("cont-falta");
-        var elFM = document.getElementById("faltas-manana");
-        var elFT = document.getElementById("faltas-tarde");
-        if (elP) elP.textContent = sum.puntuales;
-        if (elT) elT.textContent = sum.tardanzas;
-        if (elF) elF.textContent = sum.faltas_total;
-        if (elFM) elFM.textContent = sum.faltas_manana;
-        if (elFT) elFT.textContent = sum.faltas_tarde;
-      }
-    } catch (eSum) {}
+    var resSum = await fetch(base + "/api/resumen-asistencia?t=" + Date.now());
+    var sum = await resSum.json();
+    if (sum && sum.ok) {
+      var elP = document.getElementById("cont-puntual");
+      var elT = document.getElementById("cont-tardanza");
+      var elF = document.getElementById("cont-falta");
+      var elFM = document.getElementById("faltas-manana");
+      var elFT = document.getElementById("faltas-tarde");
+      if (elP) elP.textContent = sum.puntuales;
+      if (elT) elT.textContent = sum.tardanzas;
+      if (elF) elF.textContent = sum.faltas_total;
+      if (elFM) elFM.textContent = sum.faltas_manana;
+      if (elFT) elFT.textContent = sum.faltas_tarde;
+    }
   } catch (err) {
     console.error("Error sincronizando registros:", err);
   }
@@ -1005,7 +1049,7 @@ window.eliminarRegistroAdmin = async function(id, tipo, btn) {
 
   var msg = tipo === "salida"
     ? "¿Borrar SOLO la hora de SALIDA de este alumno?"
-    : "¿Quitar este registro de la vista? (Seguirá guardado en la base de datos por respaldo)";
+    : "¿Eliminar este registro de la vista? (Seguirá respaldado en la base de datos)";
   if (!confirm(msg)) return;
 
   var origText = btn ? btn.textContent : "";
@@ -1015,9 +1059,14 @@ window.eliminarRegistroAdmin = async function(id, tipo, btn) {
     var res = await fetch(base + "/api/asistencia/" + id + "?solicitante=" + encodeURIComponent(sesion.usuario) + "&tipo=" + tipo, { method: "DELETE" });
     var data = await res.json();
     if (data.ok) {
+      if (tipo === "todo") {
+        _idsEliminadosLocal[id] = true;
+        _cacheRegistrosInicio = _cacheRegistrosInicio.filter(function(r) { return r.id !== id; });
+      }
+      window.aplicarFiltrosInicio();
       await window.sincronizarDesdeNeon();
     } else {
-      alert(data.mensaje || "Acción no permitida.");
+      alert(data.mensaje || "No se pudo eliminar.");
       if (btn) { btn.disabled = false; btn.textContent = origText; }
     }
   } catch (e) {
@@ -1025,6 +1074,16 @@ window.eliminarRegistroAdmin = async function(id, tipo, btn) {
     if (btn) { btn.disabled = false; btn.textContent = origText; }
   }
 };
+
+function enlazarFiltrosInicio() {
+  var secIni = document.getElementById("sec-inicio");
+  if (!secIni) return;
+  var controles = secIni.querySelectorAll("select, input");
+  controles.forEach(function(ctrl) {
+    ctrl.addEventListener("change", window.aplicarFiltrosInicio);
+    ctrl.addEventListener("input", window.aplicarFiltrosInicio);
+  });
+}
 
 var _cambiarTabOrig = window.cambiarTab;
 window.cambiarTab = function(tab) {
@@ -1041,7 +1100,8 @@ window.procesarAsistencia = async function(cod) {
 };
 
 window.addEventListener("DOMContentLoaded", function() {
-  setTimeout(window.sincronizarDesdeNeon, 800);
+  enlazarFiltrosInicio();
+  setTimeout(window.sincronizarDesdeNeon, 600);
 });
 setInterval(function() {
   var secIni = document.getElementById("sec-inicio");

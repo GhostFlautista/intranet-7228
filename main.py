@@ -179,27 +179,42 @@ def crear_usuario_api(datos: dict):
         conn.close()
 
 @app.get("/api/asistencias")
-def listar_asistencias():
+def listar_asistencias(fecha: str = "", grado: str = "", turno: str = ""):
     conn = get_db()
     c = conn.cursor()
-    c.execute(
-        "SELECT ast.id, e.codigo_qr AS codigo, "
-        "e.apellidos || ', ' || e.nombres AS nombre, "
-        "COALESCE(a.grado || ' ' || a.seccion, 'Sin aula') AS grado, "
-        "ast.fecha::text AS fecha, "
-        "ast.hora_ingreso::text AS hora, "
-        "COALESCE(ast.hora_salida::text, '--:--:--') AS hora_salida, "
-        "ast.estado || COALESCE(' (' || ast.observacion || ')', '') AS estado "
-        "FROM asistencias ast "
-        "JOIN estudiantes e ON ast.estudiante_id = e.id "
-        "LEFT JOIN aulas a ON e.aula_id = a.id "
-        "ORDER BY ast.fecha DESC, ast.hora_ingreso DESC"
-    )
+    sql = """
+        SELECT ast.id,
+               TO_CHAR(ast.fecha, 'YYYY-MM-DD') AS fecha,
+               TO_CHAR(ast.hora_entrada, 'HH24:MI:SS') AS hora,
+               COALESCE(TO_CHAR(ast.hora_salida, 'HH24:MI:SS'), '--:--:--') AS hora_salida,
+               e.codigo_qr AS codigo,
+               e.apellidos || ', ' || e.nombres AS nombre,
+               COALESCE(a.grado || ' ' || a.seccion, '') AS grado,
+               COALESCE(a.seccion, '') AS seccion,
+               ast.estado
+        FROM asistencias ast
+        JOIN estudiantes e ON ast.estudiante_id = e.id
+        LEFT JOIN aulas a ON e.aula_id = a.id
+        WHERE COALESCE(ast.visible_inicio, TRUE) = TRUE
+    """
+    params = []
+    if fecha.strip():
+        sql += " AND ast.fecha = %s"
+        params.append(fecha.strip())
+    if grado.strip():
+        sql += " AND UPPER(COALESCE(a.grado || ' ' || a.seccion, '')) LIKE %s"
+        params.append("%" + grado.strip().upper() + "%")
+    if turno.strip().lower() == "mañana":
+        sql += " AND UPPER(TRIM(COALESCE(a.seccion, ''))) IN ('A','B','C')"
+    elif turno.strip().lower() == "tarde":
+        sql += " AND UPPER(TRIM(COALESCE(a.seccion, ''))) IN ('D','E','F')"
+
+    sql += " ORDER BY ast.fecha DESC, ast.hora_entrada DESC LIMIT 500"
+    c.execute(sql, tuple(params))
     filas = c.fetchall()
     c.close()
     conn.close()
-    return {"ok": True, "registros": [dict(f) for f in filas]}
-
+    return {"ok": True, "registros": filas}
 @app.post("/api/asistencia")
 def registrar_asistencia(datos: AsistenciaReq):
     ahora_peru = datetime.now(ZoneInfo("America/Lima"))
