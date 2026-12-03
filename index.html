@@ -1353,4 +1353,254 @@ window.addEventListener("DOMContentLoaded", function() {
   window.poblarSelectorTurnoNivel();
 });
 </script>
+<!-- MODAL DE JUSTIFICACION (SOLO AUXILIAR Y ADMINISTRADOR) -->
+<div id="modal-justificacion" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.65);z-index:9999;align-items:center;justify-content:center;padding:12px;">
+  <div style="background:#fff;border-radius:14px;max-width:500px;width:100%;max-height:90vh;overflow-y:auto;box-shadow:0 20px 25px -5px rgba(0,0,0,0.25);">
+    <div style="background:#0033CC;color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;border-radius:14px 14px 0 0;">
+      <strong style="font-size:15px;">📝 Registrar Justificación</strong>
+      <button type="button" onclick="cerrarModalJustificacion()" style="background:rgba(255,255,255,0.2);border:none;color:#fff;border-radius:6px;padding:4px 10px;cursor:pointer;font-weight:bold;">✕</button>
+    </div>
+
+    <div style="padding:16px;display:flex;flex-direction:column;gap:12px;">
+      <!-- 1. Buscador de Nombres y Apellidos -->
+      <div>
+        <label style="font-size:12px;font-weight:bold;color:#1e293b;display:block;margin-bottom:4px;">Nombre y Apellido del Alumno:</label>
+        <input type="text" id="just-buscar-alumno" oninput="buscarAlumnoJustificacion(this.value)" placeholder="Escribe apellidos o nombres..." autocomplete="off"
+               style="width:100%;box-sizing:border-box;padding:10px 12px;border:1.5px solid #cbd5e1;border-radius:8px;font-size:14px;">
+        <div id="just-resultados-alumnos" style="border:1px solid #e2e8f0;border-radius:8px;margin-top:4px;max-height:150px;overflow-y:auto;display:none;background:#f8fafc;"></div>
+      </div>
+
+      <!-- Chip del alumno seleccionado -->
+      <div id="just-alumno-seleccionado" style="display:none;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;padding:8px 12px;border-radius:8px;font-size:13px;justify-content:space-between;align-items:center;">
+        <span id="just-alumno-texto" style="font-weight:bold;"></span>
+        <button type="button" onclick="limpiarAlumnoJustificacion()" style="background:none;border:none;color:#dc2626;font-weight:bold;cursor:pointer;font-size:14px;">✕</button>
+      </div>
+
+      <!-- 2. Cuadro de texto y clip pequeño (aparece al seleccionar alumno) -->
+      <div id="just-zona-detalle" style="display:none;flex-direction:column;gap:10px;">
+        <div>
+          <label style="font-size:12px;font-weight:bold;color:#1e293b;display:block;margin-bottom:4px;">Fecha a justificar:</label>
+          <input type="date" id="just-fecha" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1.5px solid #cbd5e1;border-radius:8px;font-size:13px;">
+        </div>
+
+        <div>
+          <label style="font-size:12px;font-weight:bold;color:#1e293b;display:block;margin-bottom:4px;">Motivo de la justificación:</label>
+          <div style="position:relative;">
+            <textarea id="just-motivo" rows="4" placeholder="Escribe aquí el motivo de la inasistencia o tardanza..."
+                      style="width:100%;box-sizing:border-box;padding:10px 42px 10px 12px;border:1.5px solid #cbd5e1;border-radius:8px;font-size:14px;resize:vertical;font-family:inherit;"></textarea>
+
+            <!-- Botón pequeño en forma de clip para adjuntar fotos o PDFs (opcional) -->
+            <input type="file" id="just-archivo-input" accept="image/*,application/pdf" onchange="previsualizarAdjuntoJust(this)" style="display:none;">
+            <button type="button" onclick="document.getElementById('just-archivo-input').click()" title="Adjuntar foto o PDF (opcional)"
+                    style="position:absolute;right:8px;bottom:10px;width:30px;height:30px;border-radius:50%;border:1px solid #cbd5e1;background:#f1f5f9;color:#334155;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:15px;padding:0;">
+              📎
+            </button>
+          </div>
+          <div id="just-archivo-info" style="font-size:11px;color:#0369a1;margin-top:4px;display:none;"></div>
+        </div>
+
+        <button type="button" id="btn-guardar-justificacion" onclick="enviarJustificacion()"
+                style="background:#0033CC;color:#fff;border:none;padding:11px;border-radius:8px;font-weight:bold;font-size:14px;cursor:pointer;">
+          Guardar Justificación
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+var _alumnoJustSeleccionado = null;
+var _adjuntoJustBase64 = "";
+var _adjuntoJustNombre = "";
+var _adjuntoJustTipo = "";
+var _timerBusqJust = null;
+
+window.puedeGestionarJustificacion = function() {
+  try {
+    var s = JSON.parse(localStorage.getItem("intranet_7228_sesion") || "{}");
+    var u = (typeof usuarioActual !== "undefined" && usuarioActual) ? usuarioActual : (s.usuario || "");
+    var r = (typeof rolActual !== "undefined" && rolActual) ? rolActual : (s.rol || "");
+    return u === "MikeSanchez" || r === "Administrador" || r === "Auxiliar";
+  } catch (e) { return false; }
+};
+
+window.inyectarBotonJustificacion = function() {
+  var existente = document.getElementById("btn-abrir-justificacion");
+  if (!window.puedeGestionarJustificacion()) {
+    if (existente) existente.style.display = "none";
+    return;
+  }
+  if (existente) {
+    existente.style.display = "inline-flex";
+    return;
+  }
+
+  var secIni = document.getElementById("sec-inicio");
+  if (!secIni) return;
+
+  var contenedor = document.createElement("div");
+  contenedor.style.cssText = "display:flex;justify-content:flex-end;margin:8px 0;";
+  contenedor.innerHTML =
+    '<button type="button" id="btn-abrir-justificacion" onclick="abrirModalJustificacion()" ' +
+    'style="background:#0f172a;color:#fff;border:none;padding:8px 14px;border-radius:8px;font-size:13px;font-weight:bold;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 4px rgba(0,0,0,0.12);">' +
+    '📝 Justificación</button>';
+
+  var tabla = secIni.querySelector("table");
+  if (tabla && tabla.parentElement) {
+    tabla.parentElement.insertBefore(contenedor, tabla);
+  } else {
+    secIni.insertBefore(contenedor, secIni.firstChild);
+  }
+};
+
+window.abrirModalJustificacion = function() {
+  window.limpiarAlumnoJustificacion();
+  var inpFecha = document.getElementById("just-fecha");
+  if (inpFecha) inpFecha.value = new Date().toISOString().slice(0, 10);
+  var modal = document.getElementById("modal-justificacion");
+  if (modal) modal.style.display = "flex";
+};
+
+window.cerrarModalJustificacion = function() {
+  var modal = document.getElementById("modal-justificacion");
+  if (modal) modal.style.display = "none";
+};
+
+window.limpiarAlumnoJustificacion = function() {
+  _alumnoJustSeleccionado = null;
+  _adjuntoJustBase64 = "";
+  _adjuntoJustNombre = "";
+  _adjuntoJustTipo = "";
+  var inp = document.getElementById("just-buscar-alumno");
+  var resBox = document.getElementById("just-resultados-alumnos");
+  var chip = document.getElementById("just-alumno-seleccionado");
+  var zona = document.getElementById("just-zona-detalle");
+  var mot = document.getElementById("just-motivo");
+  var infoAdj = document.getElementById("just-archivo-info");
+  var inpFile = document.getElementById("just-archivo-input");
+
+  if (inp) { inp.value = ""; inp.style.display = "block"; }
+  if (resBox) { resBox.innerHTML = ""; resBox.style.display = "none"; }
+  if (chip) chip.style.display = "none";
+  if (zona) zona.style.display = "none";
+  if (mot) mot.value = "";
+  if (infoAdj) { infoAdj.textContent = ""; infoAdj.style.display = "none"; }
+  if (inpFile) inpFile.value = "";
+};
+
+window.buscarAlumnoJustificacion = function(texto) {
+  clearTimeout(_timerBusqJust);
+  var resBox = document.getElementById("just-resultados-alumnos");
+  if (!texto || texto.trim().length < 2) {
+    if (resBox) resBox.style.display = "none";
+    return;
+  }
+  _timerBusqJust = setTimeout(async function() {
+    try {
+      var base = (typeof API_URL !== "undefined" ? API_URL : "");
+      var res = await fetch(base + "/api/buscar-estudiantes?q=" + encodeURIComponent(texto.trim()));
+      var data = await res.json();
+      if (!resBox) return;
+      if (data.ok && Array.isArray(data.estudiantes) && data.estudiantes.length > 0) {
+        resBox.innerHTML = data.estudiantes.map(function(est) {
+          var nomEsc = (est.nombre_completo || "").replace(/'/g, "\\'");
+          var graEsc = (est.grado || "").replace(/'/g, "\\'");
+          return '<div onclick="seleccionarAlumnoJustificacion(' + est.id + ', \'' + nomEsc + '\', \'' + graEsc + '\')" ' +
+                 'style="padding:8px 10px;border-bottom:1px solid #e2e8f0;cursor:pointer;font-size:13px;">' +
+                 '<b>' + est.nombre_completo + '</b> <span style="color:#64748b;font-size:11px;">(' + est.grado + ')</span></div>';
+        }).join("");
+        resBox.style.display = "block";
+      } else {
+        resBox.innerHTML = '<div style="padding:8px 10px;color:#64748b;font-size:12px;">No se encontraron alumnos.</div>';
+        resBox.style.display = "block";
+      }
+    } catch (e) {}
+  }, 250);
+};
+
+window.seleccionarAlumnoJustificacion = function(id, nombre, grado) {
+  _alumnoJustSeleccionado = { id: id, nombre: nombre, grado: grado };
+  var inp = document.getElementById("just-buscar-alumno");
+  var resBox = document.getElementById("just-resultados-alumnos");
+  var chip = document.getElementById("just-alumno-seleccionado");
+  var chipTxt = document.getElementById("just-alumno-texto");
+  var zona = document.getElementById("just-zona-detalle");
+
+  if (inp) inp.style.display = "none";
+  if (resBox) resBox.style.display = "none";
+  if (chipTxt) chipTxt.textContent = nombre + (grado ? " — " + grado : "");
+  if (chip) chip.style.display = "flex";
+  if (zona) zona.style.display = "flex";
+};
+
+window.previsualizarAdjuntoJust = function(input) {
+  var infoAdj = document.getElementById("just-archivo-info");
+  if (!input.files || !input.files[0]) return;
+  var file = input.files[0];
+if (file.size > 4 * 1024 * 1024) {
+alert("⚠️ El archivo supera el límite de 4 MB.");
+input.value = "";
+return;
+}
+var reader = new FileReader();
+reader.onload = function(ev) {
+_adjuntoJustBase64 = ev.target.result || "";
+_adjuntoJustNombre = file.name;
+_adjuntoJustTipo = file.type;
+if (infoAdj) {
+infoAdj.textContent = "📎 Adjunto: " + file.name;
+infoAdj.style.display = "block";
+}
+};
+reader.readAsDataURL(file);
+};
+window.enviarJustificacion = async function() {
+if (!_alumnoJustSeleccionado) {
+alert("Selecciona primero un alumno.");
+return;
+}
+var motivo = (document.getElementById("just-motivo").value || "").trim();
+if (!motivo) {
+alert("Escribe el texto de justificación.");
+return;
+}
+var s = JSON.parse(localStorage.getItem("intranet_7228_sesion") || "{}");
+var solicitante = (typeof usuarioActual !== "undefined" && usuarioActual) ? usuarioActual : (s.usuario || "");
+var fecha = document.getElementById("just-fecha").value;
+var btn = document.getElementById("btn-guardar-justificacion");
+if (btn) { btn.disabled = true; btn.textContent = "Guardando..."; }
+try {
+var base = (typeof API_URL !== "undefined" ? API_URL : "");
+var res = await fetch(base + "/api/justificaciones", {
+method: "POST",
+headers: { "Content-Type": "application/json" },
+body: JSON.stringify({
+solicitante: solicitante,
+estudiante_id: _alumnoJustSeleccionado.id,
+fecha: fecha,
+motivo: motivo,
+archivo_nombre: _adjuntoJustNombre,
+archivo_tipo: _adjuntoJustTipo,
+archivo_data: _adjuntoJustBase64
+})
+});
+var data = await res.json();
+if (data.ok) {
+alert("✅ " + data.mensaje);
+window.cerrarModalJustificacion();
+if (typeof window.recargarInicioCompleto === "function") await window.recargarInicioCompleto();
+} else {
+alert("⚠️ " + (data.mensaje || "No se pudo registrar."));
+}
+} catch (e) {
+alert("Error de conexión al guardar la justificación.");
+} finally {
+if (btn) { btn.disabled = false; btn.textContent = "Guardar Justificación"; }
+}
+};
+window.addEventListener("DOMContentLoaded", function() {
+window.inyectarBotonJustificacion();
+setInterval(window.inyectarBotonJustificacion, 1500);
+});
+</script>
 </body></html>

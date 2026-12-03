@@ -460,8 +460,8 @@ def resumen_asistencia():
     c.execute("""
         SELECT
             COUNT(*) AS total_general,
-            COUNT(*) FILTER (WHERE UPPER(TRIM(COALESCE(a.seccion, ''))) IN ('A','B','C')) AS total_manana,
-            COUNT(*) FILTER (WHERE UPPER(TRIM(COALESCE(a.seccion, ''))) IN ('D','E','F')) AS total_tarde
+            COUNT(*) FILTER (WHERE RIGHT(UPPER(TRIM(COALESCE(a.seccion, ''))), 1) IN ('A','B','C')) AS total_manana,
+            COUNT(*) FILTER (WHERE RIGHT(UPPER(TRIM(COALESCE(a.seccion, ''))), 1) IN ('D','E','F')) AS total_tarde
         FROM estudiantes e
         LEFT JOIN aulas a ON e.aula_id = a.id
     """)
@@ -472,8 +472,8 @@ def resumen_asistencia():
             COUNT(DISTINCT ast.estudiante_id) FILTER (WHERE ast.estado = 'Puntual') AS puntuales,
             COUNT(DISTINCT ast.estudiante_id) FILTER (WHERE ast.estado LIKE 'Tardanza%%') AS tardanzas,
             COUNT(DISTINCT ast.estudiante_id) AS reg_total,
-            COUNT(DISTINCT ast.estudiante_id) FILTER (WHERE UPPER(TRIM(COALESCE(a.seccion, ''))) IN ('A','B','C')) AS reg_manana,
-            COUNT(DISTINCT ast.estudiante_id) FILTER (WHERE UPPER(TRIM(COALESCE(a.seccion, ''))) IN ('D','E','F')) AS reg_tarde
+            COUNT(DISTINCT ast.estudiante_id) FILTER (WHERE RIGHT(UPPER(TRIM(COALESCE(a.seccion, ''))), 1) IN ('A','B','C')) AS reg_manana,
+            COUNT(DISTINCT ast.estudiante_id) FILTER (WHERE RIGHT(UPPER(TRIM(COALESCE(a.seccion, ''))), 1) IN ('D','E','F')) AS reg_tarde
         FROM asistencias ast
         JOIN estudiantes e ON ast.estudiante_id = e.id
         LEFT JOIN aulas a ON e.aula_id = a.id
@@ -485,9 +485,17 @@ def resumen_asistencia():
     tot_man = int(totales.get("total_manana") or 0)
     tot_tar = int(totales.get("total_tarde") or 0)
 
+    # Si todas las secciones estuvieran sin clasificar, asignar total_general a mañana para no mostrar 0
+    if tot_gen > 0 and tot_man == 0 and tot_tar == 0:
+        tot_man = tot_gen
+
     reg_gen = int(hoy.get("reg_total") or 0)
     reg_man = int(hoy.get("reg_manana") or 0)
     reg_tar = int(hoy.get("reg_tarde") or 0)
+
+    f_tot = max(0, tot_gen - reg_gen)
+    f_man = max(0, tot_man - reg_man)
+    f_tar = max(0, tot_tar - reg_tar)
 
     c.close()
     conn.close()
@@ -497,9 +505,10 @@ def resumen_asistencia():
         "fecha": str(fecha_hoy),
         "puntuales": int(hoy.get("puntuales") or 0),
         "tardanzas": int(hoy.get("tardanzas") or 0),
-        "faltas_total": max(0, tot_gen - reg_gen),
-        "faltas_manana": max(0, tot_man - reg_man),
-        "faltas_tarde": max(0, tot_tar - reg_tar)
+        "faltas": f_tot,
+        "faltas_total": f_tot,
+        "faltas_manana": f_man,
+        "faltas_tarde": f_tar
     }
 @app.get("/api/faltas")
 def listar_faltas_hoy(turno: str = "", grado: str = ""):
@@ -536,3 +545,91 @@ def listar_faltas_hoy(turno: str = "", grado: str = ""):
     c.close()
     conn.close()
     return {"ok": True, "fecha": str(fecha_hoy), "faltas": filas}
+
+
+# === ENDPOINTS DE JUSTIFICACION DE ASISTENCIA ===
+@app.get("/api/buscar-estudiantes")
+def buscar_estudiantes_justificacion(q: str = ""):
+    termino = q.strip()
+    if len(termino) < 2:
+        return {"ok": True, "estudiantes": []}
+    conn = get_db()
+    c = conn.cursor()
+    like_q = f"%{termino.upper()}%"
+    c.execute("""
+        SELECT e.id,
+               e.codigo_qr AS codigo,
+               e.apellidos || ', ' || e.nombres AS nombre_completo,
+               COALESCE(a.grado || ' ' || a.seccion, '') AS grado
+        FROM estudiantes e
+        LEFT JOIN aulas a ON e.aula_id = a.id
+        WHERE UPPER(e.apellidos || ' ' || e.nombres) LIKE %s
+           OR UPPER(e.nombres || ' ' || e.apellidos) LIKE %s
+           OR UPPER(e.codigo_qr) LIKE %s
+        ORDER BY e.apellidos, e.nombres
+        LIMIT 15
+    """, (like_q, like_q, like_q))
+    filas = c.fetchall()
+    c.close()
+    conn.close()
+    return {"ok": True, "estudiantes": filas}
+
+@app.post("/api/justificaciones")
+def registrar_justificacion_api(datos: dict):
+    solicitante = (datos.get("solicitante") or "").strip()
+    estudiante_id = datos.get("estudiante_id")
+    motivo = (datos.get("motivo") or "").strip()
+    archivo_nombre = (datos.get("archivo_nombre") or "").strip()
+    archivo_tipo = (datos.get("archivo_tipo") or "").strip()
+    archivo_data = (datos.get("archivo_data") or "").strip()
+    fecha_just = (datos.get("fecha") or "").strip()
+
+    if not estudiante_id or not motivo:
+        return {"ok": False, "mensaje": "Debe seleccionar un alumno y escribir el motivo de la justificación."}
+
+    ahora_peru = datetime.now(ZoneInfo("America/Lima"))
+    fecha_obj = datetime.strptime(fecha_just, "%Y-%m-%d").date() if fecha_just else ahora_peru.date()
+
+    conn = get_db()
+    c = conn.cursor()
+
+    # Verificar rol del solicitante
+    c.execute("SELECT rol FROM usuarios WHERE usuario = %s", (solicitante,))
+    u = c.fetchone()
+    rol_sol = (u.get("rol") if isinstance(u, dict) else (u[0] if u else "")) or ""
+    if solicitante != "MikeSanchez" and rol_sol not in ("Administrador", "Auxiliar"):
+        c.close()
+        conn.close()
+        return {"ok": False, "mensaje": "No tiene permisos para registrar justificaciones."}
+
+    c.execute("""
+        CREATE TABLE IF NOT EXISTS justificaciones (
+            id SERIAL PRIMARY KEY,
+            estudiante_id INTEGER NOT NULL REFERENCES estudiantes(id),
+            fecha DATE NOT NULL,
+            motivo TEXT NOT NULL,
+            archivo_nombre TEXT,
+            archivo_tipo TEXT,
+            archivo_data TEXT,
+            registrado_por VARCHAR(100),
+            creado_en TIMESTAMP DEFAULT NOW()
+        )
+    """)
+
+    c.execute("""
+        INSERT INTO justificaciones (estudiante_id, fecha, motivo, archivo_nombre, archivo_tipo, archivo_data, registrado_por)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        RETURNING id
+    """, (estudiante_id, fecha_obj, motivo, archivo_nombre or None, archivo_tipo or None, archivo_data or None, solicitante))
+
+    # Si el alumno ya tenía tardanza o registro ese día, actualizar su estado a Justificado
+    c.execute("""
+        UPDATE asistencias
+        SET estado = 'Justificado'
+        WHERE estudiante_id = %s AND fecha = %s
+    """, (estudiante_id, fecha_obj))
+
+    conn.commit()
+    c.close()
+    conn.close()
+    return {"ok": True, "mensaje": "Justificación registrada correctamente."}
