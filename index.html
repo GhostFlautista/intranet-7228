@@ -1157,36 +1157,4 @@ window.addEventListener("DOMContentLoaded", function() {
   }, 1500);
 });
 </script>
-</body></html>";
-var blob = new Blob(["\ufeff", doc], { type: "application/vnd.ms-excel;charset=utf-8;" });
-var a = document.createElement("a");
-a.href = URL.createObjectURL(blob);
-a.download = "Asistencia_IE7228_" + new Date().toISOString().slice(0, 10) + ".xls";
-document.body.appendChild(a); a.click(); document.body.removeChild(a);
-};
-window.addEventListener("DOMContentLoaded", function() {
-var secIni = document.getElementById("sec-inicio");
-if (secIni) {
-secIni.querySelectorAll("select, input").forEach(function(el) {
-el.addEventListener("change", window.aplicarFiltrosInicio);
-el.addEventListener("input", window.aplicarFiltrosInicio);
-});
-secIni.querySelectorAll("button, a").forEach(function(b) {
-if ((b.innerText || "").toLowerCase().indexOf("exportar") !== -1) {
-b.onclick = function(e) { if (e) e.preventDefault(); window.exportarExcel(); };
-}
-});
-}
-setTimeout(window.sincronizarDesdeNeon, 300);
-});
-</script>
-<script>
-window.addEventListener("DOMContentLoaded", function() {
-  setTimeout(function() {
-    document.querySelectorAll("[id*='splash'], [id*='carga'], [id*='loader'], [class*='splash'], [class*='loader']").forEach(function(el) {
-      el.style.display = "none";
-    });
-  }, 1500);
-});
-</script>
 </body></html>
