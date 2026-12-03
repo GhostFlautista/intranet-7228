@@ -895,9 +895,29 @@ var data = await res.json();
 alert(data.mensaje);
 if (data.ok) { e.target.reset(); alternarCampoHijo(); }
 }
-// === SINCRONIZACION Y FILTROS ACTIVOS EN INICIO ===
+// === CONTROLADOR MAESTRO UNIFICADO (INICIO, FALTAS, EXCEL Y JUSTIFICACION) ===
 var _cacheRegistrosInicio = [];
 var _idsEliminadosLocal = {};
+var _listaFaltasCache = [];
+var _alumnoJustSeleccionado = null;
+var _adjuntoJustBase64 = "";
+var _adjuntoJustNombre = "";
+var _adjuntoJustTipo = "";
+var _timerBusqJust = null;
+
+function aFechaYMD(f) {
+  if (!f) return "";
+  var s = String(f).trim().split("T")[0].split(" ")[0];
+  var mDMY = s.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (mDMY) return mDMY[3] + "-" + mDMY[2] + "-" + mDMY[1];
+  return s;
+}
+
+function aFechaDMY(f) {
+  var ymd = aFechaYMD(f);
+  var m = ymd.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? (m[3] + "/" + m[2] + "/" + m[1]) : ymd;
+}
 
 function obtenerSesionLocal() {
   try {
@@ -919,41 +939,60 @@ function esAuxiliarOAdmin() {
   return esAdminMike() || s.rol === "Auxiliar";
 }
 
-function dentroDe6HorasSalida(fechaStr, horaSalidaStr) {
-  if (!fechaStr || !horaSalidaStr || horaSalidaStr === "--:--:--") return false;
-  try {
-    var horaLimpia = horaSalidaStr.split(".").trim();
-    if (horaLimpia.length === 5) horaLimpia += ":00";
-    var dtSalida = new Date(fechaStr.trim() + "T" + horaLimpia + "-05:00");
-    if (isNaN(dtSalida.getTime())) return false;
-    var diffMs = Date.now() - dtSalida.getTime();
-    return diffMs >= 0 && diffMs <= (6 * 60 * 60 * 1000);
-  } catch (e) { return false; }
+function esRegistroPrimaria(gradoStr) {
+  var g = (gradoStr || "").toUpperCase();
+  if (g.indexOf("PRIM") !== -1) return true;
+  if (/^[1-6](°|RO|DO|TO|ER)?(\s|$)/.test(g.trim())) return true;
+  return false;
 }
 
-window.normalizarFechaISO = function(f) {
-  if (!f) return "";
-  var s = String(f).trim().split("T")[0].split(" ")[0];
-  if (/^\d{2}\/\d{2}\/\d{4}$/.test(s)) {
-    var p = s.split("/");
-    return p[2] + "-" + p[1] + "-" + p[0];
+function poblarSelectorTurnoNivel() {
+  var sec = document.getElementById("sec-inicio");
+  if (!sec) return null;
+  var sel = document.getElementById("filtro-turno-resumen") || Array.from(sec.querySelectorAll("select")).find(function(s) {
+    return (s.innerText || "").indexOf("Mañana") !== -1;
+  });
+  if (!sel) return null;
+  if (!sel.dataset.listo) {
+    sel.innerHTML =
+      '<option value="sec_manana">☀️ Mañana Sec. (A-C)</option>' +
+      '<option value="sec_tarde">🌤️ Tarde Sec. (D-F)</option>' +
+      '<option value="prim_manana">🎒 Mañana Prim. (A-C)</option>' +
+      '<option value="prim_tarde">🏫 Tarde Prim. (D-F)</option>' +
+      '<option value="todos">📊 Todos (Sec. y Prim.)</option>';
+    sel.dataset.listo = "1";
+    sel.onchange = function() { window.sincronizarDesdeNeon(); };
   }
-  return s;
-};
+  return sel;
+}
+
+function obtenerSelectFechaInicio() {
+  var sec = document.getElementById("sec-inicio");
+  if (!sec) return null;
+  return Array.from(sec.querySelectorAll("select")).find(function(s) {
+    if (s.id === "filtro-turno-resumen") return false;
+    var txt = (s.value || "") + " " + (s.innerText || "");
+    return /\d{2}\/\d{2}\/\d{4}|\d{4}-\d{2}-\d{2}|Todas las fechas/.test(txt);
+  }) || null;
+}
+
 window.aplicarFiltrosInicio = function() {
   var tbody = document.getElementById("tabla-asistencia") || document.querySelector("#sec-inicio table tbody");
   if (!tbody) return;
 
-  // Leer todos los posibles controles de filtro en #sec-inicio
-  var elTurno = document.getElementById("filtro-turno-resumen") || document.getElementById("filtro-turno-ast");
-  var elFecha = document.getElementById("filtro-fecha-ast") || document.getElementById("filtro-excel-fecha") || document.querySelector("#sec-inicio input[type='date']");
-  var elGrado = document.getElementById("filtro-grado-ast") || document.getElementById("filtro-excel-grado") || document.querySelector("#sec-inicio select[id*='grado']");
-  var elTexto = document.getElementById("filtro-buscar-ast") || document.querySelector("#sec-inicio input[type='text'], #sec-inicio input[type='search']");
+  var selTurno = poblarSelectorTurnoNivel();
+  var valTurno = selTurno ? selTurno.value : "sec_manana";
 
-  var valTurno = elTurno ? elTurno.value.trim().toLowerCase() : "";
-  var valFecha = elFecha ? elFecha.value.trim() : "";
-  var valGrado = elGrado ? elGrado.value.trim().toLowerCase() : "";
+  var selFecha = obtenerSelectFechaInicio();
+  var valFechaYMD = selFecha ? aFechaYMD(selFecha.value) : "";
+
+  var elTexto = document.getElementById("filtro-buscar-ast") || document.querySelector("#sec-inicio input[type='text'], #sec-inicio input[type='search']");
   var valTexto = elTexto ? elTexto.value.trim().toLowerCase() : "";
+
+  var elGradoInp = Array.from(document.querySelectorAll("#sec-inicio input[type='text']")).find(function(i) {
+    return (i.placeholder || "").toLowerCase().indexOf("grado") !== -1;
+  });
+  var valGrado = elGradoInp ? elGradoInp.value.trim().toLowerCase() : "";
 
   var esAdmin = esAdminMike();
   var esAux = esAuxiliarOAdmin();
@@ -961,23 +1000,22 @@ window.aplicarFiltrosInicio = function() {
   var filtrados = _cacheRegistrosInicio.filter(function(r) {
     if (_idsEliminadosLocal[r.id]) return false;
 
-    if (valFecha && window.normalizarFechaISO(r.fecha) !== window.normalizarFechaISO(valFecha)) return false;
+    if (valFechaYMD && aFechaYMD(r.fecha) !== valFechaYMD) return false;
 
-    if (valTurno && valTurno !== "todos" && valTurno !== "ambos") {
-      var sec = (r.seccion || (r.grado || "").trim().slice(-1)).toUpperCase();
-      if (valTurno.indexOf("mañana") !== -1 || valTurno.indexOf("manana") !== -1) {
-        if (["A", "B", "C"].indexOf(sec) === -1) return false;
-      } else if (valTurno.indexOf("tarde") !== -1) {
-        if (["D", "E", "F"].indexOf(sec) === -1) return false;
-      }
+    var grado = (r.grado || "").trim();
+    var sec = (r.seccion || grado.slice(-1)).toUpperCase();
+    var esPrim = esRegistroPrimaria(grado);
+
+    if (valTurno !== "todos") {
+      var okNivel = valTurno.startsWith("prim_") ? esPrim : !esPrim;
+      var okTurno = valTurno.endsWith("_manana") ? (["A", "B", "C"].indexOf(sec) !== -1) : (["D", "E", "F"].indexOf(sec) !== -1);
+      if (!okNivel || !okTurno) return false;
     }
 
-    if (valGrado && valGrado !== "todos") {
-      if ((r.grado || "").toLowerCase().indexOf(valGrado) === -1) return false;
-    }
+    if (valGrado && grado.toLowerCase().indexOf(valGrado) === -1) return false;
 
     if (valTexto) {
-      var blob = ((r.nombre || "") + " " + (r.codigo || "") + " " + (r.grado || "") + " " + (r.estado || "")).toLowerCase();
+      var blob = ((r.nombre || "") + " " + (r.codigo || "") + " " + grado + " " + (r.estado || "")).toLowerCase();
       if (blob.indexOf(valTexto) === -1) return false;
     }
 
@@ -993,614 +1031,144 @@ window.aplicarFiltrosInicio = function() {
   filtrados.forEach(function(r) {
     var estStyle = (r.estado || "").indexOf("Tardanza") !== -1
       ? "background:#fef3c7;color:#92400e;"
-      : "background:#dbeafe;color:#0033CC;";
+      : ((r.estado || "").indexOf("Justificado") !== -1 ? "background:#dcfce7;color:#166534;" : "background:#dbeafe;color:#0033CC;");
 
     var tieneSalida = (r.hora_salida && r.hora_salida !== "--:--:--");
-    var puedeBorrarSalida = tieneSalida && (esAdmin || (esAux && dentroDe6HorasSalida(r.fecha, r.hora_salida)));
-
-    var btnSalida = puedeBorrarSalida
-      ? "<button onclick=\"eliminarRegistroAdmin(" + r.id + ", 'salida', this)\" title=\"Borrar solo salida\" style=\"background:#f59e0b;color:#fff;border:none;padding:4px 7px;border-radius:5px;cursor:pointer;margin-right:4px;font-size:11px;\">↩ Salida</button>"
+    var btnSalida = (tieneSalida && esAux)
+      ? "<button onclick=\"eliminarRegistroAdmin(" + r.id + ", 'salida', this)\" style=\"background:#f59e0b;color:#fff;border:none;padding:4px 7px;border-radius:5px;cursor:pointer;margin-right:4px;font-size:11px;\">↩ Salida</button>"
       : "";
-
     var btnOcultar = esAdmin
-      ? "<button onclick=\"eliminarRegistroAdmin(" + r.id + ", 'todo', this)\" title=\"Eliminar de la vista\" style=\"background:#dc2626;color:#fff;border:none;padding:4px 8px;border-radius:5px;cursor:pointer;font-size:11px;\">🗑️ Eliminar</button>"
+      ? "<button onclick=\"eliminarRegistroAdmin(" + r.id + ", 'todo', this)\" style=\"background:#dc2626;color:#fff;border:none;padding:4px 8px;border-radius:5px;cursor:pointer;font-size:11px;\">🗑️ Eliminar</button>"
       : "";
-
-    var contenidoAccion = (btnSalida + btnOcultar) || "-";
 
     var tr = document.createElement("tr");
-    tr.id = "fila-registro-" + r.id;
     tr.innerHTML =
-      "<td>" + (r.fecha || "") + "</td>" +
+      "<td>" + aFechaDMY(r.fecha) + "</td>" +
       "<td><b>" + (r.hora || "") + "</b></td>" +
       "<td>" + (r.hora_salida || "--:--:--") + "</td>" +
       "<td><b>" + (r.codigo || "") + "</b></td>" +
       "<td>" + (r.nombre || "") + "</td>" +
       "<td>" + (r.grado || "") + "</td>" +
       "<td><span style=\"padding:3px 8px;border-radius:10px;font-size:11px;font-weight:bold;" + estStyle + "\">" + (r.estado || "") + "</span></td>" +
-      "<td style=\"white-space:nowrap;\">" + contenidoAccion + "</td>";
+      "<td style=\"white-space:nowrap;\">" + ((btnSalida + btnOcultar) || "-") + "</td>";
     tbody.appendChild(tr);
   });
 };
 
 window.sincronizarDesdeNeon = async function() {
-  try {
-    var base = (typeof API_URL !== "undefined" ? API_URL : "");
-    var elF = document.getElementById("filtro-fecha-ast") || document.getElementById("filtro-excel-fecha") || document.querySelector("#sec-inicio input[type='date']");
-    var qFecha = (elF && elF.value) ? "&fecha=" + encodeURIComponent(window.normalizarFechaISO(elF.value)) : "";
-    var res = await fetch(base + "/api/asistencias?t=" + Date.now() + qFecha);
-    var data = await res.json();
-    if (data.ok && Array.isArray(data.registros)) {
-      _cacheRegistrosInicio = data.registros.filter(function(r) { return !_idsEliminadosLocal[r.id]; });
-      window.aplicarFiltrosInicio();
-    }
+  var base = (typeof API_URL !== "undefined" && API_URL) ? API_URL : "https://onrender.com";
+  var selTurno = poblarSelectorTurnoNivel();
+  var turnoVal = selTurno ? selTurno.value : "sec_manana";
 
-    var resSum = await fetch(base + "/api/resumen-asistencia?t=" + Date.now());
-    var sum = await resSum.json();
+  // 1. Cargar Resumen y Faltas (Mañana / Tarde)
+  try {
+    var rSum = await fetch(base + "/api/resumen-asistencia?turno=" + encodeURIComponent(turnoVal) + "&t=" + Date.now());
+    var sum = await rSum.json();
     if (sum && sum.ok) {
       var elP = document.getElementById("cont-puntual");
       var elT = document.getElementById("cont-tardanza");
-      var elF = document.getElementById("cont-falta");
-      var elFM = document.getElementById("faltas-manana");
-      var elFT = document.getElementById("faltas-tarde");
-      if (elP) elP.textContent = sum.puntuales;
-      if (elT) elT.textContent = sum.tardanzas;
-      if (elF) elF.textContent = sum.faltas_total;
-      if (elFM) elFM.textContent = sum.faltas_manana;
-      if (elFT) elFT.textContent = sum.faltas_tarde;
+      if (elP) elP.textContent = sum.puntuales ?? 0;
+      if (elT) elT.textContent = sum.tardanzas ?? 0;
+
+      var fMan = sum.faltas_manana ?? sum.faltas_total ?? 0;
+      var fTar = sum.faltas_tarde ?? 0;
+      if (document.getElementById("faltas-manana")) document.getElementById("faltas-manana").textContent = fMan;
+      if (document.getElementById("faltas-tarde")) document.getElementById("faltas-tarde").textContent = fTar;
+
+      document.querySelectorAll("#sec-inicio div").forEach(function(box) {
+        var txt = (box.innerText || "").trim();
+        if (txt.indexOf("Mañana") !== -1 && txt.length < 25 && box.children.length <= 3) {
+          box.querySelectorAll("div, span, b, strong, p").forEach(function(el) {
+            if (/^\d+$/.test((el.textContent || "").trim())) el.textContent = fMan;
+          });
+        }
+        if (txt.indexOf("Tarde") !== -1 && txt.length < 25 && box.children.length <= 3) {
+          box.querySelectorAll("div, span, b, strong, p").forEach(function(el) {
+            if (/^\d+$/.test((el.textContent || "").trim())) el.textContent = fTar;
+          });
+        }
+      });
     }
-  } catch (err) {
-    console.error("Error sincronizando registros:", err);
-  }
+  } catch (e) {}
+
+  // 2. Cargar Todos los Registros (Ayer, Hoy y anteriores)
+  try {
+    var rAst = await fetch(base + "/api/asistencias?t=" + Date.now());
+    var data = await rAst.json();
+    if (data && data.ok && Array.isArray(data.registros)) {
+      _cacheRegistrosInicio = data.registros.filter(function(r) { return !_idsEliminadosLocal[r.id]; });
+
+      var selFecha = obtenerSelectFechaInicio();
+      if (selFecha) {
+        var valPrevio = aFechaYMD(selFecha.value || (selFecha.options[selFecha.selectedIndex] ? selFecha.options[selFecha.selectedIndex].text : ""));
+        var fechas = [];
+        _cacheRegistrosInicio.forEach(function(r) {
+          var ymd = aFechaYMD(r.fecha);
+          if (ymd && fechas.indexOf(ymd) === -1) fechas.push(ymd);
+        });
+        if (fechas.length > 0) {
+          selFecha.innerHTML = '<option value="">Todas las fechas</option>' +
+            fechas.map(function(y) { return '<option value="' + y + '">' + aFechaDMY(y) + '</option>'; }).join("");
+          selFecha.value = (valPrevio && fechas.indexOf(valPrevio) !== -1) ? valPrevio : fechas[0];
+        }
+      }
+      window.aplicarFiltrosInicio();
+    }
+  } catch (e) {}
 };
 
 window.eliminarRegistroAdmin = async function(id, tipo, btn) {
   var sesion = obtenerSesionLocal();
   if (!sesion.usuario) return;
-
-  var msg = tipo === "salida"
-    ? "¿Borrar SOLO la hora de SALIDA de este alumno?"
-    : "¿Eliminar este registro de la vista? (Seguirá respaldado en la base de datos)";
-  if (!confirm(msg)) return;
-
-  var origText = btn ? btn.textContent : "";
-  if (btn) { btn.disabled = true; btn.textContent = "⏳"; }
-  try {
-    var base = (typeof API_URL !== "undefined" ? API_URL : "");
-    var res = await fetch(base + "/api/asistencia/" + id + "?solicitante=" + encodeURIComponent(sesion.usuario) + "&tipo=" + tipo, { method: "DELETE" });
-    var data = await res.json();
-    if (data.ok) {
-      if (tipo === "todo") {
-        _idsEliminadosLocal[id] = true;
-        _cacheRegistrosInicio = _cacheRegistrosInicio.filter(function(r) { return r.id !== id; });
-      }
-      window.aplicarFiltrosInicio();
-      await window.sincronizarDesdeNeon();
-    } else {
-      alert(data.mensaje || "No se pudo eliminar.");
-      if (btn) { btn.disabled = false; btn.textContent = origText; }
-    }
-  } catch (e) {
-    alert("Error de conexión.");
-    if (btn) { btn.disabled = false; btn.textContent = origText; }
-  }
-};
-
-function enlazarFiltrosInicio() {
-  var secIni = document.getElementById("sec-inicio");
-  if (!secIni) return;
-  var controles = secIni.querySelectorAll("select, input");
-  controles.forEach(function(ctrl) {
-    ctrl.addEventListener("change", async function() {
-      if (ctrl.type === "date") {
-        await window.sincronizarDesdeNeon();
-      } else {
-        window.aplicarFiltrosInicio();
-      }
-    });
-    ctrl.addEventListener("input", window.aplicarFiltrosInicio);
-  });
-}
-
-var _cambiarTabOrig = window.cambiarTab;
-window.cambiarTab = function(tab) {
-  if (typeof _cambiarTabOrig === "function") _cambiarTabOrig(tab);
-  if (tab === "inicio") window.sincronizarDesdeNeon();
-};
-
-var _procesarAsistenciaOrig = window.procesarAsistencia;
-window.procesarAsistencia = async function(cod) {
-  if (typeof _procesarAsistenciaOrig === "function") {
-    await _procesarAsistenciaOrig(cod);
-    await window.sincronizarDesdeNeon();
-  }
-};
-
-window.addEventListener("DOMContentLoaded", function() {
-  enlazarFiltrosInicio();
-  setTimeout(window.sincronizarDesdeNeon, 600);
-});
-setInterval(function() {
-  var secIni = document.getElementById("sec-inicio");
-  if (secIni && !secIni.classList.contains("hidden")) window.sincronizarDesdeNeon();
-}, 8000);
-</script>
-
-<script>
-window.exportarExcel = function() {
-  var tbody = document.getElementById("tabla-asistencia") || document.querySelector("#sec-inicio table tbody");
-  if (!tbody) {
-    alert("No se encontró la tabla de asistencia.");
-    return;
-  }
-
-  var filas = Array.from(tbody.querySelectorAll("tr")).filter(function(tr) {
-    return tr.cells && tr.cells.length >= 7 && tr.style.display !== "none";
-  });
-
-  if (filas.length === 0) {
-    alert("No hay registros visibles en la tabla para exportar.");
-    return;
-  }
-
-  var filasHtml = filas.map(function(tr) {
-    var c = tr.cells;
-    return "<tr>" +
-      "<td>" + (c[0] ? c[0].innerText.trim() : "") + "</td>" +
-      "<td>" + (c[1] ? c[1].innerText.trim() : "") + "</td>" +
-      "<td>" + (c[2] ? c[2].innerText.trim() : "") + "</td>" +
-      "<td style=\"mso-number-format:'\\@';\">" + (c[3] ? c[3].innerText.trim() : "") + "</td>" +
-      "<td>" + (c[4] ? c[4].innerText.trim() : "") + "</td>" +
-      "<td>" + (c[5] ? c[5].innerText.trim() : "") + "</td>" +
-      "<td>" + (c[6] ? c[6].innerText.trim() : "") + "</td>" +
-    "</tr>";
-  }).join("");
-
-  var docExcel = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:x='urn:schemas-microsoft-com:office:excel' xmlns='http://w3.org'>" +
-    "<head><meta charset='UTF-8'></head><body>" +
-    "<table border='1' style='border-collapse:collapse;font-family:Arial,sans-serif;font-size:12px;'>" +
-    "<thead><tr style='background-color:#0033CC;color:#FFFFFF;font-weight:bold;'>" +
-    "<th>Fecha</th><th>Hora Entrada</th><th>Hora Salida</th><th>Codigo</th><th>Apellidos y Nombres</th><th>Grado y Seccion</th><th>Estado</th>" +
-    "</tr></thead><tbody>" + filasHtml + "</tbody></table><script>
-window.extraerFechaISO = function(valor) {
-  if (!valor) return "";
-  var s = String(valor).trim().split("T")[0].split(" ")[0];
-  var mDMY = s.match(/(\d{2})\/(\d{2})\/(\d{4})/);
-  if (mDMY) return mDMY[3] + "-" + mDMY[2] + "-" + mDMY[1];
-  var mYMD = s.match(/(\d{4})-(\d{2})-(\d{2})/);
-  if (mYMD) return mYMD[1] + "-" + mYMD[2] + "-" + mYMD[3];
-  return "";
-};
-
-window.obtenerSelectFechaInicio = function() {
-  var sec = document.getElementById("sec-inicio");
-  if (!sec) return null;
-  var selects = Array.from(sec.querySelectorAll("select"));
-  return selects.find(function(s) {
-    var txt = (s.value || "") + " " + (s.options[s.selectedIndex] ? s.options[s.selectedIndex].text : "");
-    return /\d{2}\/\d{2}\/\d{4}|\d{4}-\d{2}-\d{2}/.test(txt);
-  }) || null;
-};
-
-window.pintarNumerosFaltas = function(sum) {
-  if (!sum || !sum.ok) return;
-  var fMan = (sum.faltas_manana !== undefined) ? sum.faltas_manana : (sum.faltas_total || 0);
-  var fTar = (sum.faltas_tarde !== undefined) ? sum.faltas_tarde : 0;
-
-  var elP = document.getElementById("cont-puntual");
-  var elT = document.getElementById("cont-tardanza");
-  if (elP) elP.textContent = sum.puntuales || 0;
-  if (elT) elT.textContent = sum.tardanzas || 0;
-
-  // Buscar por ID directo o dentro de la tarjeta que contiene "Faltas"
-  var elFM = document.getElementById("faltas-manana");
-  var elFT = document.getElementById("faltas-tarde");
-  if (elFM) elFM.textContent = fMan;
-  if (elFT) elFT.textContent = fTar;
-
-  var sec = document.getElementById("sec-inicio");
-  if (sec) {
-    var divs = Array.from(sec.querySelectorAll("div"));
-    divs.forEach(function(d) {
-      var t = (d.innerText || "").trim();
-      if (/^☀?\s*Mañana\s*\n?\s*\d+$/i.test(t) || (t.indexOf("Mañana") !== -1 && t.length < 25 && d.children.length <= 3)) {
-        var nums = d.querySelectorAll("div, span, b, strong, p");
-        nums.forEach(function(n) {
-          if (/^\d+$/.test((n.textContent || "").trim())) n.textContent = fMan;
-        });
-      }
-      if (/^🌤?\s*Tarde\s*\n?\s*\d+$/i.test(t) || (t.indexOf("Tarde") !== -1 && t.length < 25 && d.children.length <= 3)) {
-        var numsT = d.querySelectorAll("div, span, b, strong, p");
-        numsT.forEach(function(n) {
-          if (/^\d+$/.test((n.textContent || "").trim())) n.textContent = fTar;
-        });
-      }
-    });
-  }
-};
-
-window.recargarInicioCompleto = async function() {
-  try {
-    var base = (typeof API_URL !== "undefined" ? API_URL : "");
-    var selFecha = window.obtenerSelectFechaInicio();
-    var fechaISO = "";
-    if (selFecha) {
-      var optTxt = selFecha.options[selFecha.selectedIndex] ? selFecha.options[selFecha.selectedIndex].text : "";
-      fechaISO = window.extraerFechaISO(selFecha.value) || window.extraerFechaISO(optTxt);
-    }
-
-    var urlAst = base + "/api/asistencias?t=" + Date.now() + (fechaISO ? "&fecha=" + encodeURIComponent(fechaISO) : "");
-    var res = await fetch(urlAst);
-    var data = await res.json();
-
-    if (data && data.ok && Array.isArray(data.registros)) {
-      _cacheRegistrosInicio = data.registros.filter(function(r) {
-        return !(typeof _idsEliminadosLocal !== "undefined" && _idsEliminadosLocal[r.id]);
-      });
-
-      // Poblar el select de fechas si solo tiene una opción y existen otras fechas en el historial
-      if (selFecha && fechaISO && selFecha.value !== fechaISO) {
-        var optExist = Array.from(selFecha.options).find(function(o) { return window.extraerFechaISO(o.value) === fechaISO || window.extraerFechaISO(o.text) === fechaISO; });
-        if (optExist) optExist.value = fechaISO;
-      }
-
-      if (typeof window.aplicarFiltrosInicio === "function") {
-        window.aplicarFiltrosInicio();
-      }
-    }
-
-    var resSum = await fetch(base + "/api/resumen-asistencia?t=" + Date.now());
-    var sum = await resSum.json();
-    window.pintarNumerosFaltas(sum);
-  } catch (e) {
-    console.error("Error recargando inicio:", e);
-  }
-};
-
-// Reemplazar normalizarFechaISO para que siempre entienda DD/MM/YYYY y YYYY-MM-DD
-window.normalizarFechaISO = window.extraerFechaISO;
-window.sincronizarDesdeNeon = window.recargarInicioCompleto;
-
-window.addEventListener("DOMContentLoaded", function() {
-  var selFecha = window.obtenerSelectFechaInicio();
-  if (selFecha) {
-    selFecha.addEventListener("change", window.recargarInicioCompleto);
-  }
-  setTimeout(window.recargarInicioCompleto, 400);
-});
-</script>
-<script>
-window.esRegistroPrimaria = function(gradoStr) {
-  var g = (gradoStr || "").toUpperCase();
-  if (g.indexOf("PRIM") !== -1) return true;
-  if (/^[1-6](°|RO|DO|TO|ER)?(\s|$)/.test(g.trim())) return true;
-  return false;
-};
-
-window.poblarSelectorTurnoNivel = function() {
-  var sec = document.getElementById("sec-inicio");
-  if (!sec) return null;
-  var sel = document.getElementById("filtro-turno-resumen") || Array.from(sec.querySelectorAll("select")).find(function(s) {
-    return (s.innerText || "").indexOf("Mañana (Sec.") !== -1;
-  });
-  if (!sel) return null;
-
-  if (!sel.dataset.primariaLista) {
-    var actual = sel.value || "sec_manana";
-    sel.innerHTML =
-      '<option value="sec_manana">☀️ Mañana Sec. (A-C)</option>' +
-      '<option value="sec_tarde">🌤️ Tarde Sec. (D-F)</option>' +
-      '<option value="prim_manana">🎒 Mañana Prim. (A-C)</option>' +
-      '<option value="prim_tarde">🏫 Tarde Prim. (D-F)</option>' +
-      '<option value="todos">📊 Todos (Sec. y Prim.)</option>';
-    if (["sec_manana", "sec_tarde", "prim_manana", "prim_tarde", "todos"].indexOf(actual) !== -1) {
-      sel.value = actual;
-    }
-    sel.dataset.primariaLista = "1";
-    sel.onchange = function() {
-      if (typeof window.recargarInicioCompleto === "function") window.recargarInicioCompleto();
-    };
-  }
-  return sel;
-};
-
-// Ampliar aplicarFiltrosInicio para respetar Secundaria vs Primaria y Mañana vs Tarde
-var _aplicarFiltrosBase = window.aplicarFiltrosInicio;
-window.aplicarFiltrosInicio = function() {
-  var sel = window.poblarSelectorTurnoNivel();
-  var val = sel ? sel.value : "sec_manana";
-
-  if (typeof _aplicarFiltrosBase === "function") {
-    _aplicarFiltrosBase();
-  }
-
-  // Filtrar filas visibles de la tabla según el nivel (Secundaria/Primaria) y turno (A-C / D-F)
-  var tbody = document.getElementById("tabla-asistencia") || document.querySelector("#sec-inicio table tbody");
-  if (!tbody || val === "todos") return;
-
-  Array.from(tbody.querySelectorAll("tr")).forEach(function(tr) {
-    if (!tr.cells || tr.cells.length < 6) return;
-    var grado = tr.cells[5].innerText.trim();
-    var sec = grado.slice(-1).toUpperCase();
-    var esPrim = window.esRegistroPrimaria(grado);
-
-    var okNivel = val.startsWith("prim_") ? esPrim : !esPrim;
-    var okTurno = val.endsWith("_manana") ? (["A", "B", "C"].indexOf(sec) !== -1) : (["D", "E", "F"].indexOf(sec) !== -1);
-
-    tr.style.display = (okNivel && okTurno) ? "" : "none";
-  });
-};
-
-// Envolver recargarInicioCompleto para enviar ?turno=... al servidor
-var _recargarBase = window.recargarInicioCompleto;
-window.recargarInicioCompleto = async function() {
-  var sel = window.poblarSelectorTurnoNivel();
-  var turnoVal = sel ? sel.value : "sec_manana";
-  if (typeof _recargarBase === "function") {
-    await _recargarBase();
-  }
-  try {
-    var base = (typeof API_URL !== "undefined" ? API_URL : "");
-    var resSum = await fetch(base + "/api/resumen-asistencia?turno=" + encodeURIComponent(turnoVal) + "&t=" + Date.now());
-    var sum = await resSum.json();
-    if (typeof window.pintarNumerosFaltas === "function") {
-      window.pintarNumerosFaltas(sum);
-    }
-  } catch (e) {}
-};
-
-window.addEventListener("DOMContentLoaded", function() {
-  window.poblarSelectorTurnoNivel();
-});
-</script>
-<!-- MODAL DE JUSTIFICACION (SOLO AUXILIAR Y ADMINISTRADOR) -->
-<div id="modal-justificacion" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.65);z-index:9999;align-items:center;justify-content:center;padding:12px;">
-  <div style="background:#fff;border-radius:14px;max-width:500px;width:100%;max-height:90vh;overflow-y:auto;box-shadow:0 20px 25px -5px rgba(0,0,0,0.25);">
-    <div style="background:#0033CC;color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;border-radius:14px 14px 0 0;">
-      <strong style="font-size:15px;">📝 Registrar Justificación</strong>
-      <button type="button" onclick="cerrarModalJustificacion()" style="background:rgba(255,255,255,0.2);border:none;color:#fff;border-radius:6px;padding:4px 10px;cursor:pointer;font-weight:bold;">✕</button>
-    </div>
-
-    <div style="padding:16px;display:flex;flex-direction:column;gap:12px;">
-      <!-- 1. Buscador de Nombres y Apellidos -->
-      <div>
-        <label style="font-size:12px;font-weight:bold;color:#1e293b;display:block;margin-bottom:4px;">Nombre y Apellido del Alumno:</label>
-        <input type="text" id="just-buscar-alumno" oninput="buscarAlumnoJustificacion(this.value)" placeholder="Escribe apellidos o nombres..." autocomplete="off"
-               style="width:100%;box-sizing:border-box;padding:10px 12px;border:1.5px solid #cbd5e1;border-radius:8px;font-size:14px;">
-        <div id="just-resultados-alumnos" style="border:1px solid #e2e8f0;border-radius:8px;margin-top:4px;max-height:150px;overflow-y:auto;display:none;background:#f8fafc;"></div>
-      </div>
-
-      <!-- Chip del alumno seleccionado -->
-      <div id="just-alumno-seleccionado" style="display:none;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;padding:8px 12px;border-radius:8px;font-size:13px;justify-content:space-between;align-items:center;">
-        <span id="just-alumno-texto" style="font-weight:bold;"></span>
-        <button type="button" onclick="limpiarAlumnoJustificacion()" style="background:none;border:none;color:#dc2626;font-weight:bold;cursor:pointer;font-size:14px;">✕</button>
-      </div>
-
-      <!-- 2. Cuadro de texto y clip pequeño (aparece al seleccionar alumno) -->
-      <div id="just-zona-detalle" style="display:none;flex-direction:column;gap:10px;">
-        <div>
-          <label style="font-size:12px;font-weight:bold;color:#1e293b;display:block;margin-bottom:4px;">Fecha a justificar:</label>
-          <input type="date" id="just-fecha" style="width:100%;box-sizing:border-box;padding:8px 10px;border:1.5px solid #cbd5e1;border-radius:8px;font-size:13px;">
-        </div>
-
-        <div>
-          <label style="font-size:12px;font-weight:bold;color:#1e293b;display:block;margin-bottom:4px;">Motivo de la justificación:</label>
-          <div style="position:relative;">
-            <textarea id="just-motivo" rows="4" placeholder="Escribe aquí el motivo de la inasistencia o tardanza..."
-                      style="width:100%;box-sizing:border-box;padding:10px 42px 10px 12px;border:1.5px solid #cbd5e1;border-radius:8px;font-size:14px;resize:vertical;font-family:inherit;"></textarea>
-
-            <!-- Botón pequeño en forma de clip para adjuntar fotos o PDFs (opcional) -->
-            <input type="file" id="just-archivo-input" accept="image/*,application/pdf" onchange="previsualizarAdjuntoJust(this)" style="display:none;">
-            <button type="button" onclick="document.getElementById('just-archivo-input').click()" title="Adjuntar foto o PDF (opcional)"
-                    style="position:absolute;right:8px;bottom:10px;width:30px;height:30px;border-radius:50%;border:1px solid #cbd5e1;background:#f1f5f9;color:#334155;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:15px;padding:0;">
-              📎
-            </button>
-          </div>
-          <div id="just-archivo-info" style="font-size:11px;color:#0369a1;margin-top:4px;display:none;"></div>
-        </div>
-
-        <button type="button" id="btn-guardar-justificacion" onclick="enviarJustificacion()"
-                style="background:#0033CC;color:#fff;border:none;padding:11px;border-radius:8px;font-weight:bold;font-size:14px;cursor:pointer;">
-          Guardar Justificación
-        </button>
-      </div>
-    </div>
-  </div>
-</div>
-
-<script>
-var _alumnoJustSeleccionado = null;
-var _adjuntoJustBase64 = "";
-var _adjuntoJustNombre = "";
-var _adjuntoJustTipo = "";
-var _timerBusqJust = null;
-
-window.puedeGestionarJustificacion = function() {
-  try {
-    var s = JSON.parse(localStorage.getItem("intranet_7228_sesion") || "{}");
-    var u = (typeof usuarioActual !== "undefined" && usuarioActual) ? usuarioActual : (s.usuario || "");
-    var r = (typeof rolActual !== "undefined" && rolActual) ? rolActual : (s.rol || "");
-    return u === "MikeSanchez" || r === "Administrador" || r === "Auxiliar";
-  } catch (e) { return false; }
-};
-
-window.inyectarBotonJustificacion = function() {
-  var existente = document.getElementById("btn-abrir-justificacion");
-  if (!window.puedeGestionarJustificacion()) {
-    if (existente) existente.style.display = "none";
-    return;
-  }
-  if (existente) {
-    existente.style.display = "inline-flex";
-    return;
-  }
-
-  var secIni = document.getElementById("sec-inicio");
-  if (!secIni) return;
-
-  var contenedor = document.createElement("div");
-  contenedor.style.cssText = "display:flex;justify-content:flex-end;margin:8px 0;";
-  contenedor.innerHTML =
-    '<button type="button" id="btn-abrir-justificacion" onclick="abrirModalJustificacion()" ' +
-    'style="background:#0f172a;color:#fff;border:none;padding:8px 14px;border-radius:8px;font-size:13px;font-weight:bold;cursor:pointer;display:inline-flex;align-items:center;gap:6px;box-shadow:0 2px 4px rgba(0,0,0,0.12);">' +
-    '📝 Justificación</button>';
-
-  var tabla = secIni.querySelector("table");
-  if (tabla && tabla.parentElement) {
-    tabla.parentElement.insertBefore(contenedor, tabla);
-  } else {
-    secIni.insertBefore(contenedor, secIni.firstChild);
-  }
-};
-
-window.abrirModalJustificacion = function() {
-  window.limpiarAlumnoJustificacion();
-  var inpFecha = document.getElementById("just-fecha");
-  if (inpFecha) inpFecha.value = new Date().toISOString().slice(0, 10);
-  var modal = document.getElementById("modal-justificacion");
-  if (modal) modal.style.display = "flex";
-};
-
-window.cerrarModalJustificacion = function() {
-  var modal = document.getElementById("modal-justificacion");
-  if (modal) modal.style.display = "none";
-};
-
-window.limpiarAlumnoJustificacion = function() {
-  _alumnoJustSeleccionado = null;
-  _adjuntoJustBase64 = "";
-  _adjuntoJustNombre = "";
-  _adjuntoJustTipo = "";
-  var inp = document.getElementById("just-buscar-alumno");
-  var resBox = document.getElementById("just-resultados-alumnos");
-  var chip = document.getElementById("just-alumno-seleccionado");
-  var zona = document.getElementById("just-zona-detalle");
-  var mot = document.getElementById("just-motivo");
-  var infoAdj = document.getElementById("just-archivo-info");
-  var inpFile = document.getElementById("just-archivo-input");
-
-  if (inp) { inp.value = ""; inp.style.display = "block"; }
-  if (resBox) { resBox.innerHTML = ""; resBox.style.display = "none"; }
-  if (chip) chip.style.display = "none";
-  if (zona) zona.style.display = "none";
-  if (mot) mot.value = "";
-  if (infoAdj) { infoAdj.textContent = ""; infoAdj.style.display = "none"; }
-  if (inpFile) inpFile.value = "";
-};
-
-window.buscarAlumnoJustificacion = function(texto) {
-  clearTimeout(_timerBusqJust);
-  var resBox = document.getElementById("just-resultados-alumnos");
-  if (!texto || texto.trim().length < 2) {
-    if (resBox) resBox.style.display = "none";
-    return;
-  }
-  _timerBusqJust = setTimeout(async function() {
-    try {
-      var base = (typeof API_URL !== "undefined" ? API_URL : "");
-      var res = await fetch(base + "/api/buscar-estudiantes?q=" + encodeURIComponent(texto.trim()));
-      var data = await res.json();
-      if (!resBox) return;
-      if (data.ok && Array.isArray(data.estudiantes) && data.estudiantes.length > 0) {
-        resBox.innerHTML = data.estudiantes.map(function(est) {
-          var nomEsc = (est.nombre_completo || "").replace(/'/g, "\\'");
-          var graEsc = (est.grado || "").replace(/'/g, "\\'");
-          return '<div onclick="seleccionarAlumnoJustificacion(' + est.id + ', \'' + nomEsc + '\', \'' + graEsc + '\')" ' +
-                 'style="padding:8px 10px;border-bottom:1px solid #e2e8f0;cursor:pointer;font-size:13px;">' +
-                 '<b>' + est.nombre_completo + '</b> <span style="color:#64748b;font-size:11px;">(' + est.grado + ')</span></div>';
-        }).join("");
-        resBox.style.display = "block";
-      } else {
-        resBox.innerHTML = '<div style="padding:8px 10px;color:#64748b;font-size:12px;">No se encontraron alumnos.</div>';
-        resBox.style.display = "block";
-      }
-    } catch (e) {}
-  }, 250);
-};
-
-window.seleccionarAlumnoJustificacion = function(id, nombre, grado) {
-  _alumnoJustSeleccionado = { id: id, nombre: nombre, grado: grado };
-  var inp = document.getElementById("just-buscar-alumno");
-  var resBox = document.getElementById("just-resultados-alumnos");
-  var chip = document.getElementById("just-alumno-seleccionado");
-  var chipTxt = document.getElementById("just-alumno-texto");
-  var zona = document.getElementById("just-zona-detalle");
-
-  if (inp) inp.style.display = "none";
-  if (resBox) resBox.style.display = "none";
-  if (chipTxt) chipTxt.textContent = nombre + (grado ? " — " + grado : "");
-  if (chip) chip.style.display = "flex";
-  if (zona) zona.style.display = "flex";
-};
-
-window.previsualizarAdjuntoJust = function(input) {
-  var infoAdj = document.getElementById("just-archivo-info");
-  if (!input.files || !input.files[0]) return;
-  var file = input.files[0];
-if (file.size > 4 * 1024 * 1024) {
-alert("⚠️ El archivo supera el límite de 4 MB.");
-input.value = "";
-return;
-}
-var reader = new FileReader();
-reader.onload = function(ev) {
-_adjuntoJustBase64 = ev.target.result || "";
-_adjuntoJustNombre = file.name;
-_adjuntoJustTipo = file.type;
-if (infoAdj) {
-infoAdj.textContent = "📎 Adjunto: " + file.name;
-infoAdj.style.display = "block";
-}
-};
-reader.readAsDataURL(file);
-};
-window.enviarJustificacion = async function() {
-if (!_alumnoJustSeleccionado) {
-alert("Selecciona primero un alumno.");
-return;
-}
-var motivo = (document.getElementById("just-motivo").value || "").trim();
-if (!motivo) {
-alert("Escribe el texto de justificación.");
-return;
-}
-var s = JSON.parse(localStorage.getItem("intranet_7228_sesion") || "{}");
-var solicitante = (typeof usuarioActual !== "undefined" && usuarioActual) ? usuarioActual : (s.usuario || "");
-var fecha = document.getElementById("just-fecha").value;
-var btn = document.getElementById("btn-guardar-justificacion");
-if (btn) { btn.disabled = true; btn.textContent = "Guardando..."; }
+if (!confirm(tipo === "salida" ? "¿Borrar SOLO la hora de SALIDA?" : "¿Eliminar este registro de la vista?")) return;
+if (btn) btn.disabled = true;
 try {
-var base = (typeof API_URL !== "undefined" ? API_URL : "");
-var res = await fetch(base + "/api/justificaciones", {
-method: "POST",
-headers: { "Content-Type": "application/json" },
-body: JSON.stringify({
-solicitante: solicitante,
-estudiante_id: _alumnoJustSeleccionado.id,
-fecha: fecha,
-motivo: motivo,
-archivo_nombre: _adjuntoJustNombre,
-archivo_tipo: _adjuntoJustTipo,
-archivo_data: _adjuntoJustBase64
-})
-});
+var base = (typeof API_URL !== "undefined" && API_URL) ? API_URL : "https://onrender.com";
+var res = await fetch(base + "/api/asistencia/" + id + "?solicitante=" + encodeURIComponent(sesion.usuario) + "&tipo=" + tipo, { method: "DELETE" });
 var data = await res.json();
 if (data.ok) {
-alert("✅ " + data.mensaje);
-window.cerrarModalJustificacion();
-if (typeof window.recargarInicioCompleto === "function") await window.recargarInicioCompleto();
+if (tipo === "todo") _idsEliminadosLocal[id] = true;
+await window.sincronizarDesdeNeon();
 } else {
-alert("⚠️ " + (data.mensaje || "No se pudo registrar."));
+alert(data.mensaje || "No se pudo eliminar.");
+if (btn) btn.disabled = false;
 }
-} catch (e) {
-alert("Error de conexión al guardar la justificación.");
-} finally {
-if (btn) { btn.disabled = false; btn.textContent = "Guardar Justificación"; }
-}
+} catch (e) { if (btn) btn.disabled = false; }
+};
+window.exportarExcel = function() {
+var tbody = document.getElementById("tabla-asistencia") || document.querySelector("#sec-inicio table tbody");
+if (!tbody) return;
+var filas = Array.from(tbody.querySelectorAll("tr")).filter(function(tr) {
+return tr.cells && tr.cells.length >= 7 && tr.style.display !== "none";
+});
+if (filas.length === 0) { alert("No hay registros visibles para exportar."); return; }
+var filasHtml = filas.map(function(tr) {
+var c = tr.cells;
+return "<tr><td>" + c[0].innerText.trim() + "</td><td>" + c[1].innerText.trim() + "</td><td>" + c[2].innerText.trim() +
+"</td><td style=\"mso-number-format:'\\@';\">" + c[3].innerText.trim() + "</td><td>" + c[4].innerText.trim() +
+"</td><td>" + c[5].innerText.trim() + "</td><td>" + c[6].innerText.trim() + "</td></tr>";
+}).join("");
+var doc = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:x='urn:schemas-microsoft-com:office:excel' xmlns='http://w3.org'><head><meta charset='UTF-8'></head><body><table border='1'><thead><tr style='background:#0033CC;color:#fff;font-weight:bold;'><th>Fecha</th><th>Entrada</th><th>Salida</th><th>Codigo</th><th>Estudiante</th><th>Grado</th><th>Estado</th></tr></thead><tbody>" + filasHtml + "</tbody></table></body></html>";
+var blob = new Blob(["\ufeff", doc], { type: "application/vnd.ms-excel;charset=utf-8;" });
+var a = document.createElement("a");
+a.href = URL.createObjectURL(blob);
+a.download = "Asistencia_IE7228_" + new Date().toISOString().slice(0, 10) + ".xls";
+document.body.appendChild(a); a.click(); document.body.removeChild(a);
 };
 window.addEventListener("DOMContentLoaded", function() {
-window.inyectarBotonJustificacion();
-setInterval(window.inyectarBotonJustificacion, 1500);
+var secIni = document.getElementById("sec-inicio");
+if (secIni) {
+secIni.querySelectorAll("select, input").forEach(function(el) {
+el.addEventListener("change", window.aplicarFiltrosInicio);
+el.addEventListener("input", window.aplicarFiltrosInicio);
+});
+secIni.querySelectorAll("button, a").forEach(function(b) {
+if ((b.innerText || "").toLowerCase().indexOf("exportar") !== -1) {
+b.onclick = function(e) { if (e) e.preventDefault(); window.exportarExcel(); };
+}
+});
+}
+setTimeout(window.sincronizarDesdeNeon, 300);
 });
 </script>
 </body></html>
