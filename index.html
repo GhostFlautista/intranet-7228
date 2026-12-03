@@ -1161,4 +1161,196 @@ window.exportarExcel = function() {
     "<table border='1' style='border-collapse:collapse;font-family:Arial,sans-serif;font-size:12px;'>" +
     "<thead><tr style='background-color:#0033CC;color:#FFFFFF;font-weight:bold;'>" +
     "<th>Fecha</th><th>Hora Entrada</th><th>Hora Salida</th><th>Codigo</th><th>Apellidos y Nombres</th><th>Grado y Seccion</th><th>Estado</th>" +
-    "</tr></thead><tbody>" + filasHtml + "</tbody></table></body></html>
+    "</tr></thead><tbody>" + filasHtml + "</tbody></table><script>
+window.extraerFechaISO = function(valor) {
+  if (!valor) return "";
+  var s = String(valor).trim().split("T")[0].split(" ")[0];
+  var mDMY = s.match(/(\d{2})\/(\d{2})\/(\d{4})/);
+  if (mDMY) return mDMY[3] + "-" + mDMY[2] + "-" + mDMY[1];
+  var mYMD = s.match(/(\d{4})-(\d{2})-(\d{2})/);
+  if (mYMD) return mYMD[1] + "-" + mYMD[2] + "-" + mYMD[3];
+  return "";
+};
+
+window.obtenerSelectFechaInicio = function() {
+  var sec = document.getElementById("sec-inicio");
+  if (!sec) return null;
+  var selects = Array.from(sec.querySelectorAll("select"));
+  return selects.find(function(s) {
+    var txt = (s.value || "") + " " + (s.options[s.selectedIndex] ? s.options[s.selectedIndex].text : "");
+    return /\d{2}\/\d{2}\/\d{4}|\d{4}-\d{2}-\d{2}/.test(txt);
+  }) || null;
+};
+
+window.pintarNumerosFaltas = function(sum) {
+  if (!sum || !sum.ok) return;
+  var fMan = (sum.faltas_manana !== undefined) ? sum.faltas_manana : (sum.faltas_total || 0);
+  var fTar = (sum.faltas_tarde !== undefined) ? sum.faltas_tarde : 0;
+
+  var elP = document.getElementById("cont-puntual");
+  var elT = document.getElementById("cont-tardanza");
+  if (elP) elP.textContent = sum.puntuales || 0;
+  if (elT) elT.textContent = sum.tardanzas || 0;
+
+  // Buscar por ID directo o dentro de la tarjeta que contiene "Faltas"
+  var elFM = document.getElementById("faltas-manana");
+  var elFT = document.getElementById("faltas-tarde");
+  if (elFM) elFM.textContent = fMan;
+  if (elFT) elFT.textContent = fTar;
+
+  var sec = document.getElementById("sec-inicio");
+  if (sec) {
+    var divs = Array.from(sec.querySelectorAll("div"));
+    divs.forEach(function(d) {
+      var t = (d.innerText || "").trim();
+      if (/^☀?\s*Mañana\s*\n?\s*\d+$/i.test(t) || (t.indexOf("Mañana") !== -1 && t.length < 25 && d.children.length <= 3)) {
+        var nums = d.querySelectorAll("div, span, b, strong, p");
+        nums.forEach(function(n) {
+          if (/^\d+$/.test((n.textContent || "").trim())) n.textContent = fMan;
+        });
+      }
+      if (/^🌤?\s*Tarde\s*\n?\s*\d+$/i.test(t) || (t.indexOf("Tarde") !== -1 && t.length < 25 && d.children.length <= 3)) {
+        var numsT = d.querySelectorAll("div, span, b, strong, p");
+        numsT.forEach(function(n) {
+          if (/^\d+$/.test((n.textContent || "").trim())) n.textContent = fTar;
+        });
+      }
+    });
+  }
+};
+
+window.recargarInicioCompleto = async function() {
+  try {
+    var base = (typeof API_URL !== "undefined" ? API_URL : "");
+    var selFecha = window.obtenerSelectFechaInicio();
+    var fechaISO = "";
+    if (selFecha) {
+      var optTxt = selFecha.options[selFecha.selectedIndex] ? selFecha.options[selFecha.selectedIndex].text : "";
+      fechaISO = window.extraerFechaISO(selFecha.value) || window.extraerFechaISO(optTxt);
+    }
+
+    var urlAst = base + "/api/asistencias?t=" + Date.now() + (fechaISO ? "&fecha=" + encodeURIComponent(fechaISO) : "");
+    var res = await fetch(urlAst);
+    var data = await res.json();
+
+    if (data && data.ok && Array.isArray(data.registros)) {
+      _cacheRegistrosInicio = data.registros.filter(function(r) {
+        return !(typeof _idsEliminadosLocal !== "undefined" && _idsEliminadosLocal[r.id]);
+      });
+
+      // Poblar el select de fechas si solo tiene una opción y existen otras fechas en el historial
+      if (selFecha && fechaISO && selFecha.value !== fechaISO) {
+        var optExist = Array.from(selFecha.options).find(function(o) { return window.extraerFechaISO(o.value) === fechaISO || window.extraerFechaISO(o.text) === fechaISO; });
+        if (optExist) optExist.value = fechaISO;
+      }
+
+      if (typeof window.aplicarFiltrosInicio === "function") {
+        window.aplicarFiltrosInicio();
+      }
+    }
+
+    var resSum = await fetch(base + "/api/resumen-asistencia?t=" + Date.now());
+    var sum = await resSum.json();
+    window.pintarNumerosFaltas(sum);
+  } catch (e) {
+    console.error("Error recargando inicio:", e);
+  }
+};
+
+// Reemplazar normalizarFechaISO para que siempre entienda DD/MM/YYYY y YYYY-MM-DD
+window.normalizarFechaISO = window.extraerFechaISO;
+window.sincronizarDesdeNeon = window.recargarInicioCompleto;
+
+window.addEventListener("DOMContentLoaded", function() {
+  var selFecha = window.obtenerSelectFechaInicio();
+  if (selFecha) {
+    selFecha.addEventListener("change", window.recargarInicioCompleto);
+  }
+  setTimeout(window.recargarInicioCompleto, 400);
+});
+</script>
+<script>
+window.esRegistroPrimaria = function(gradoStr) {
+  var g = (gradoStr || "").toUpperCase();
+  if (g.indexOf("PRIM") !== -1) return true;
+  if (/^[1-6](°|RO|DO|TO|ER)?(\s|$)/.test(g.trim())) return true;
+  return false;
+};
+
+window.poblarSelectorTurnoNivel = function() {
+  var sec = document.getElementById("sec-inicio");
+  if (!sec) return null;
+  var sel = document.getElementById("filtro-turno-resumen") || Array.from(sec.querySelectorAll("select")).find(function(s) {
+    return (s.innerText || "").indexOf("Mañana (Sec.") !== -1;
+  });
+  if (!sel) return null;
+
+  if (!sel.dataset.primariaLista) {
+    var actual = sel.value || "sec_manana";
+    sel.innerHTML =
+      '<option value="sec_manana">☀️ Mañana Sec. (A-C)</option>' +
+      '<option value="sec_tarde">🌤️ Tarde Sec. (D-F)</option>' +
+      '<option value="prim_manana">🎒 Mañana Prim. (A-C)</option>' +
+      '<option value="prim_tarde">🏫 Tarde Prim. (D-F)</option>' +
+      '<option value="todos">📊 Todos (Sec. y Prim.)</option>';
+    if (["sec_manana", "sec_tarde", "prim_manana", "prim_tarde", "todos"].indexOf(actual) !== -1) {
+      sel.value = actual;
+    }
+    sel.dataset.primariaLista = "1";
+    sel.onchange = function() {
+      if (typeof window.recargarInicioCompleto === "function") window.recargarInicioCompleto();
+    };
+  }
+  return sel;
+};
+
+// Ampliar aplicarFiltrosInicio para respetar Secundaria vs Primaria y Mañana vs Tarde
+var _aplicarFiltrosBase = window.aplicarFiltrosInicio;
+window.aplicarFiltrosInicio = function() {
+  var sel = window.poblarSelectorTurnoNivel();
+  var val = sel ? sel.value : "sec_manana";
+
+  if (typeof _aplicarFiltrosBase === "function") {
+    _aplicarFiltrosBase();
+  }
+
+  // Filtrar filas visibles de la tabla según el nivel (Secundaria/Primaria) y turno (A-C / D-F)
+  var tbody = document.getElementById("tabla-asistencia") || document.querySelector("#sec-inicio table tbody");
+  if (!tbody || val === "todos") return;
+
+  Array.from(tbody.querySelectorAll("tr")).forEach(function(tr) {
+    if (!tr.cells || tr.cells.length < 6) return;
+    var grado = tr.cells[5].innerText.trim();
+    var sec = grado.slice(-1).toUpperCase();
+    var esPrim = window.esRegistroPrimaria(grado);
+
+    var okNivel = val.startsWith("prim_") ? esPrim : !esPrim;
+    var okTurno = val.endsWith("_manana") ? (["A", "B", "C"].indexOf(sec) !== -1) : (["D", "E", "F"].indexOf(sec) !== -1);
+
+    tr.style.display = (okNivel && okTurno) ? "" : "none";
+  });
+};
+
+// Envolver recargarInicioCompleto para enviar ?turno=... al servidor
+var _recargarBase = window.recargarInicioCompleto;
+window.recargarInicioCompleto = async function() {
+  var sel = window.poblarSelectorTurnoNivel();
+  var turnoVal = sel ? sel.value : "sec_manana";
+  if (typeof _recargarBase === "function") {
+    await _recargarBase();
+  }
+  try {
+    var base = (typeof API_URL !== "undefined" ? API_URL : "");
+    var resSum = await fetch(base + "/api/resumen-asistencia?turno=" + encodeURIComponent(turnoVal) + "&t=" + Date.now());
+    var sum = await resSum.json();
+    if (typeof window.pintarNumerosFaltas === "function") {
+      window.pintarNumerosFaltas(sum);
+    }
+  } catch (e) {}
+};
+
+window.addEventListener("DOMContentLoaded", function() {
+  window.poblarSelectorTurnoNivel();
+});
+</script>
+</body></html>
