@@ -451,53 +451,56 @@ def guardar_perfil(datos: PerfilModel):
 
 
 @app.get("/api/resumen-asistencia")
-def resumen_asistencia_tiempo_real():
+def resumen_asistencia():
     ahora_peru = datetime.now(ZoneInfo("America/Lima"))
     fecha_hoy = ahora_peru.date()
-
     conn = get_db()
     c = conn.cursor()
 
-    # Total de alumnos matriculados por turno (Mañana: A-C, Tarde: D-F)
     c.execute("""
         SELECT
-            COUNT(CASE WHEN UPPER(TRIM(COALESCE(a.seccion, ''))) IN ('A','B','C') THEN 1 END) AS total_manana,
-            COUNT(CASE WHEN UPPER(TRIM(COALESCE(a.seccion, ''))) IN ('D','E','F') THEN 1 END) AS total_tarde
+            COUNT(*) AS total_general,
+            COUNT(*) FILTER (WHERE UPPER(TRIM(COALESCE(a.seccion, ''))) IN ('A','B','C')) AS total_manana,
+            COUNT(*) FILTER (WHERE UPPER(TRIM(COALESCE(a.seccion, ''))) IN ('D','E','F')) AS total_tarde
         FROM estudiantes e
         LEFT JOIN aulas a ON e.aula_id = a.id
     """)
-    totales = c.fetchone() or {"total_manana": 0, "total_tarde": 0}
+    totales = c.fetchone() or {}
 
-    # Asistencias únicas registradas hoy (puntuales o tardanzas, aunque luego se oculten de la vista)
     c.execute("""
         SELECT
-            COUNT(DISTINCT CASE WHEN ast.estado = 'Puntual' THEN ast.estudiante_id END) AS puntuales,
-            COUNT(DISTINCT CASE WHEN ast.estado = 'Tardanza' THEN ast.estudiante_id END) AS tardanzas,
-            COUNT(DISTINCT CASE WHEN UPPER(TRIM(COALESCE(a.seccion, ''))) IN ('A','B','C') THEN ast.estudiante_id END) AS reg_manana,
-            COUNT(DISTINCT CASE WHEN UPPER(TRIM(COALESCE(a.seccion, ''))) IN ('D','E','F') THEN ast.estudiante_id END) AS reg_tarde
+            COUNT(DISTINCT ast.estudiante_id) FILTER (WHERE ast.estado = 'Puntual') AS puntuales,
+            COUNT(DISTINCT ast.estudiante_id) FILTER (WHERE ast.estado LIKE 'Tardanza%%') AS tardanzas,
+            COUNT(DISTINCT ast.estudiante_id) AS reg_total,
+            COUNT(DISTINCT ast.estudiante_id) FILTER (WHERE UPPER(TRIM(COALESCE(a.seccion, ''))) IN ('A','B','C')) AS reg_manana,
+            COUNT(DISTINCT ast.estudiante_id) FILTER (WHERE UPPER(TRIM(COALESCE(a.seccion, ''))) IN ('D','E','F')) AS reg_tarde
         FROM asistencias ast
         JOIN estudiantes e ON ast.estudiante_id = e.id
         LEFT JOIN aulas a ON e.aula_id = a.id
         WHERE ast.fecha = %s AND COALESCE(ast.visible_inicio, TRUE) = TRUE
     """, (fecha_hoy,))
-    hoy = c.fetchone() or {"puntuales": 0, "tardanzas": 0, "reg_manana": 0, "reg_tarde": 0}
+    hoy = c.fetchone() or {}
+
+    tot_gen = int(totales.get("total_general") or 0)
+    tot_man = int(totales.get("total_manana") or 0)
+    tot_tar = int(totales.get("total_tarde") or 0)
+
+    reg_gen = int(hoy.get("reg_total") or 0)
+    reg_man = int(hoy.get("reg_manana") or 0)
+    reg_tar = int(hoy.get("reg_tarde") or 0)
 
     c.close()
     conn.close()
 
-    faltas_manana = max(0, (totales["total_manana"] or 0) - (hoy["reg_manana"] or 0))
-    faltas_tarde = max(0, (totales["total_tarde"] or 0) - (hoy["reg_tarde"] or 0))
-
     return {
         "ok": True,
         "fecha": str(fecha_hoy),
-        "puntuales": hoy["puntuales"] or 0,
-        "tardanzas": hoy["tardanzas"] or 0,
-        "faltas_total": faltas_manana + faltas_tarde,
-        "faltas_manana": faltas_manana,
-        "faltas_tarde": faltas_tarde
+        "puntuales": int(hoy.get("puntuales") or 0),
+        "tardanzas": int(hoy.get("tardanzas") or 0),
+        "faltas_total": max(0, tot_gen - reg_gen),
+        "faltas_manana": max(0, tot_man - reg_man),
+        "faltas_tarde": max(0, tot_tar - reg_tar)
     }
-
 @app.get("/api/faltas")
 def listar_faltas_hoy(turno: str = "", grado: str = ""):
     ahora_peru = datetime.now(ZoneInfo("America/Lima"))
