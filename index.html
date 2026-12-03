@@ -1108,4 +1108,82 @@ setInterval(function() {
   if (secIni && !secIni.classList.contains("hidden")) window.sincronizarDesdeNeon();
 }, 8000);
 </script>
+<script>
+window.exportarExcel = function() {
+  var tbody = document.getElementById("tabla-asistencia") || document.querySelector("#sec-inicio table tbody");
+  if (!tbody) {
+    alert("No se encontró la tabla de asistencia.");
+    return;
+  }
+
+  var filas = Array.from(tbody.querySelectorAll("tr")).filter(function(tr) {
+    return tr.cells && tr.cells.length >= 7 && tr.style.display !== "none";
+  });
+
+  if (filas.length === 0) {
+    alert("⚠️ No hay registros visibles en la tabla para exportar.");
+    return;
+  }
+
+  var tablaExcel = '<table border="1" style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:12px;">';
+  tablaExcel += '<thead><tr style="background-color:#0033CC;color:#FFFFFF;font-weight:bold;">';
+  tablaExcel += '<th>Fecha</th><th>Hora Entrada</th><th>Hora Salida</th><th>Código</th><th>Apellidos y Nombres</th><th>Grado y Sección</th><th>Estado</th>';
+  tablaExcel += '</tr></thead><tbody>';
+
+  filas.forEach(function(tr) {
+    var c = tr.cells;
+    var fecha = (c[0] ? c[0].innerText.trim() : "");
+    var entrada = (c[1] ? c[1].innerText.trim() : "");
+    var salida = (c[2] ? c[2].innerText.trim() : "");
+    var codigo = (c[3] ? c[3].innerText.trim() : "");
+    var nombre = (c[4] ? c[4].innerText.trim() : "");
+    var grado = (c[5] ? c[5].innerText.trim() : "");
+    var estado = (c[6] ? c[6].innerText.trim() : "");
+
+    tablaExcel += '<tr>';
+    tablaExcel += '<td>' + fecha + '</td>';
+    tablaExcel += '<td>' + entrada + '</td>';
+    tablaExcel += '<td>' + salida + '</td>';
+    tablaExcel += '<td style="mso-number-format:\'\\@\';">' + codigo + '</td>';
+    tablaExcel += '<td>' + nombre + '</td>';
+    tablaExcel += '<td>' + grado + '</td>';
+    tablaExcel += '<td>' + estado + '</td>';
+    tablaExcel += '</tr>';
+  });
+
+  tablaExcel += '</tbody></table>';
+
+  var plantilla = '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://w3.org">' +
+    '<head><meta charset="UTF-8"></head><body>' + tablaExcel + '</body></html>';
+
+  var blob = new Blob(["\ufeff", plantilla], { type: "application/vnd.ms-excel;charset=utf-8;" });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement("a");
+  var hoy = new Date().toISOString().slice(0, 10);
+  a.href = url;
+  a.download = "Asistencia_IE7228_" + hoy + ".xls";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+};
+
+// Alias por si el botón en el HTML tiene otro nombre común
+window.exportarExcelInicio = window.exportarExcel;
+window.descargarExcel = window.exportarExcel;
+
+window.addEventListener("DOMContentLoaded", function() {
+  var botones = document.querySelectorAll("button, a");
+  botones.forEach(function(b) {
+    var txt = (b.innerText || "").toLowerCase();
+    if (txt.indexOf("exportar") !== -1 && txt.indexOf("excel") !== -1) {
+      b.removeAttribute("href");
+      b.onclick = function(e) {
+        if (e) e.preventDefault();
+        window.exportarExcel();
+      };
+    }
+  });
+});
+</script>
 </body></html>
