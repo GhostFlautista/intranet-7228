@@ -497,3 +497,39 @@ def resumen_asistencia_tiempo_real():
         "faltas_manana": faltas_manana,
         "faltas_tarde": faltas_tarde
     }
+
+@app.get("/api/faltas")
+def listar_faltas_hoy(turno: str = "", grado: str = ""):
+    ahora_peru = datetime.now(ZoneInfo("America/Lima"))
+    fecha_hoy = ahora_peru.date()
+    conn = get_db()
+    c = conn.cursor()
+    sql = """
+        SELECT e.id,
+               e.codigo_qr AS codigo,
+               e.apellidos || ', ' || e.nombres AS nombre,
+               COALESCE(a.grado || ' ' || a.seccion, '') AS grado,
+               COALESCE(a.seccion, '') AS seccion
+        FROM estudiantes e
+        LEFT JOIN aulas a ON e.aula_id = a.id
+        WHERE e.id NOT IN (
+            SELECT DISTINCT ast.estudiante_id
+            FROM asistencias ast
+            WHERE ast.fecha = %s AND COALESCE(ast.visible_inicio, TRUE) = TRUE
+        )
+    """
+    params = [fecha_hoy]
+    if turno.strip().lower() in ("mañana", "manana"):
+        sql += " AND UPPER(TRIM(COALESCE(a.seccion, ''))) IN ('A','B','C')"
+    elif turno.strip().lower() == "tarde":
+        sql += " AND UPPER(TRIM(COALESCE(a.seccion, ''))) IN ('D','E','F')"
+    if grado.strip():
+        sql += " AND UPPER(COALESCE(a.grado || ' ' || a.seccion, '')) LIKE %s"
+        params.append("%" + grado.strip().upper() + "%")
+
+    sql += " ORDER BY a.grado, a.seccion, e.apellidos, e.nombres"
+    c.execute(sql, tuple(params))
+    filas = c.fetchall()
+    c.close()
+    conn.close()
+    return {"ok": True, "fecha": str(fecha_hoy), "faltas": filas}
