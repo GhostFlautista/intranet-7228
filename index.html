@@ -1108,6 +1108,7 @@ setInterval(function() {
   if (secIni && !secIni.classList.contains("hidden")) window.sincronizarDesdeNeon();
 }, 8000);
 </script>
+
 <script>
 window.exportarExcel = function() {
   var tbody = document.getElementById("tabla-asistencia") || document.querySelector("#sec-inicio table tbody");
@@ -1121,149 +1122,55 @@ window.exportarExcel = function() {
   });
 
   if (filas.length === 0) {
-    alert("⚠️ No hay registros visibles en la tabla para exportar.");
+    alert("No hay registros visibles en la tabla para exportar.");
     return;
   }
 
-  var tablaExcel = '<table border="1" style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:12px;">';
-  tablaExcel += '<thead><tr style="background-color:#0033CC;color:#FFFFFF;font-weight:bold;">';
-  tablaExcel += '<th>Fecha</th><th>Hora Entrada</th><th>Hora Salida</th><th>Código</th><th>Apellidos y Nombres</th><th>Grado y Sección</th><th>Estado</th>';
-  tablaExcel += '</tr></thead><tbody>';
-
-  filas.forEach(function(tr) {
+  var filasHtml = filas.map(function(tr) {
     var c = tr.cells;
-    var fecha = (c[0] ? c[0].innerText.trim() : "");
-    var entrada = (c[1] ? c[1].innerText.trim() : "");
-    var salida = (c[2] ? c[2].innerText.trim() : "");
-    var codigo = (c[3] ? c[3].innerText.trim() : "");
-    var nombre = (c[4] ? c[4].innerText.trim() : "");
-    var grado = (c[5] ? c[5].innerText.trim() : "");
-    var estado = (c[6] ? c[6].innerText.trim() : "");
-
-    tablaExcel += '<tr>';
-    tablaExcel += '<td>' + fecha + '</td>';
-    tablaExcel += '<td>' + entrada + '</td>';
-    tablaExcel += '<td>' + salida + '</td>';
-    tablaExcel += '<td style="mso-number-format:\'\\@\';">' + codigo + '</td>';
-    tablaExcel += '<td>' + nombre + '</td>';
-    tablaExcel += '<td>' + grado + '</td>';
-    tablaExcel += '<td>' + estado + '</td>';
-    tablaExcel += '</tr>';
-  });
-
-  tablaExcel += '</tbody></table>';
-
-  var plantilla = '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://w3.org">' +
-    '<head><meta charset="UTF-8"></head><body>' + tablaExcel + '<div id="modal-faltas-lista" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,0.65);z-index:9999;align-items:center;justify-content:center;padding:12px;">
-  <div style="background:#fff;border-radius:14px;max-width:650px;width:100%;max-height:85vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 25px -5px rgba(0,0,0,0.2);">
-    <div style="background:#991b1b;color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;">
-      <strong id="titulo-modal-faltas" style="font-size:15px;">📋 Alumnos con Falta Hoy</strong>
-      <button onclick="document.getElementById('modal-faltas-lista').style.display='none'" style="background:rgba(255,255,255,0.2);border:none;color:#fff;border-radius:6px;padding:4px 10px;cursor:pointer;font-weight:bold;">✕</button>
-    </div>
-    <div style="padding:10px 14px;background:#fef2f2;border-bottom:1px solid #fecaca;display:flex;gap:8px;flex-wrap:wrap;">
-      <select id="filtro-modal-falta-turno" onchange="cargarListaFaltas()" style="padding:6px 10px;border-radius:8px;border:1px solid #fca5a5;font-size:13px;">
-        <option value="">Todos los turnos</option>
-        <option value="mañana">Turno Mañana (A, B, C)</option>
-        <option value="tarde">Turno Tarde (D, E, F)</option>
-      </select>
-      <input type="text" id="filtro-modal-falta-texto" oninput="filtrarTablaFaltasLocal()" placeholder="Buscar alumno, código o grado..." style="flex:1;min-width:160px;padding:6px 10px;border-radius:8px;border:1px solid #fca5a5;font-size:13px;">
-    </div>
-    <div style="overflow-y:auto;padding:10px 14px;flex:1;">
-      <table style="width:100%;border-collapse:collapse;font-size:12px;">
-        <thead>
-          <tr style="background:#fee2e2;color:#7f1d1d;text-align:left;">
-            <th style="padding:8px;">Código</th>
-            <th style="padding:8px;">Apellidos y Nombres</th>
-            <th style="padding:8px;">Grado y Sección</th>
-          </tr>
-        </thead>
-        <tbody id="tbody-modal-faltas">
-          <tr><td colspan="3" style="text-align:center;padding:14px;">Cargando...</td></tr>
-        </tbody>
-      </table>
-    </div>
-  </div>
-</div>
-
-<script>
-var _listaFaltasCache = [];
-
-window.abrirModalFaltas = function(turnoPreseleccionado) {
-  var modal = document.getElementById("modal-faltas-lista");
-  var selTurno = document.getElementById("filtro-modal-falta-turno");
-  if (selTurno) selTurno.value = turnoPreseleccionado || "";
-  if (modal) modal.style.display = "flex";
-  window.cargarListaFaltas();
-};
-
-window.cargarListaFaltas = async function() {
-  var tbody = document.getElementById("tbody-modal-faltas");
-  var selTurno = document.getElementById("filtro-modal-falta-turno");
-  var turno = selTurno ? selTurno.value : "";
-  if (tbody) tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;padding:14px;">⏳ Cargando alumnos ausentes...</td></tr>';
-
-  try {
-    var base = (typeof API_URL !== "undefined" ? API_URL : "");
-    var res = await fetch(base + "/api/faltas?turno=" + encodeURIComponent(turno) + "&t=" + Date.now());
-    var data = await res.json();
-    if (data && data.ok && Array.isArray(data.faltas)) {
-      _listaFaltasCache = data.faltas;
-      window.filtrarTablaFaltasLocal();
-    } else if (tbody) {
-      tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;padding:14px;color:#991b1b;">No se pudieron cargar las faltas.</td></tr>';
-    }
-  } catch (e) {
-    if (tbody) tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;padding:14px;color:#991b1b;">Error de conexión con el servidor.</td></tr>';
-  }
-};
-
-window.filtrarTablaFaltasLocal = function() {
-  var tbody = document.getElementById("tbody-modal-faltas");
-  var inp = document.getElementById("filtro-modal-falta-texto");
-  var q = inp ? inp.value.trim().toLowerCase() : "";
-  if (!tbody) return;
-
-  var filtrados = _listaFaltasCache.filter(function(f) {
-    if (!q) return true;
-    var txt = ((f.codigo || "") + " " + (f.nombre || "") + " " + (f.grado || "")).toLowerCase();
-    return txt.indexOf(q) !== -1;
-  });
-
-  if (filtrados.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;padding:14px;color:#64748b;">No hay alumnos ausentes con ese filtro.</td></tr>';
-    return;
-  }
-
-  tbody.innerHTML = filtrados.map(function(f) {
-    return '<tr style="border-bottom:1px solid #f1f5f9;">' +
-      '<td style="padding:7px 8px;"><b>' + (f.codigo || "") + '</b></td>' +
-      '<td style="padding:7px 8px;">' + (f.nombre || "") + '</td>' +
-      '<td style="padding:7px 8px;">' + (f.grado || "") + '</td>' +
-    '</tr>';
+    return "<tr>" +
+      "<td>" + (c[0] ? c[0].innerText.trim() : "") + "</td>" +
+      "<td>" + (c[1] ? c[1].innerText.trim() : "") + "</td>" +
+      "<td>" + (c[2] ? c[2].innerText.trim() : "") + "</td>" +
+      "<td style=\"mso-number-format:'\\@';\">" + (c[3] ? c[3].innerText.trim() : "") + "</td>" +
+      "<td>" + (c[4] ? c[4].innerText.trim() : "") + "</td>" +
+      "<td>" + (c[5] ? c[5].innerText.trim() : "") + "</td>" +
+      "<td>" + (c[6] ? c[6].innerText.trim() : "") + "</td>" +
+    "</tr>";
   }).join("");
+
+  var docExcel = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:x='urn:schemas-microsoft-com:office:excel' xmlns='http://w3.org'>" +
+    "<head><meta charset='UTF-8'></head><body>" +
+    "<table border='1' style='border-collapse:collapse;font-family:Arial,sans-serif;font-size:12px;'>" +
+    "<thead><tr style='background-color:#0033CC;color:#FFFFFF;font-weight:bold;'>" +
+    "<th>Fecha</th><th>Hora Entrada</th><th>Hora Salida</th><th>Codigo</th><th>Apellidos y Nombres</th><th>Grado y Seccion</th><th>Estado</th>" +
+    "</tr></thead><tbody>" + filasHtml + "</tbody></table></body></html>";
+
+  var blob = new Blob(["\ufeff", docExcel], { type: "application/vnd.ms-excel;charset=utf-8;" });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement("a");
+  a.href = url;
+  a.download = "Asistencia_IE7228_" + new Date().toISOString().slice(0, 10) + ".xls";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 };
+
+window.exportarExcelInicio = window.exportarExcel;
+window.descargarExcel = window.exportarExcel;
 
 window.addEventListener("DOMContentLoaded", function() {
-  var elFM = document.getElementById("faltas-manana");
-  var elFT = document.getElementById("faltas-tarde");
-  var elCF = document.getElementById("cont-falta");
-
-  if (elFM && elFM.parentElement) {
-    elFM.parentElement.style.cursor = "pointer";
-    elFM.parentElement.onclick = function() { window.abrirModalFaltas("mañana"); };
-  }
-  if (elFT && elFT.parentElement) {
-    elFT.parentElement.style.cursor = "pointer";
-    elFT.parentElement.onclick = function() { window.abrirModalFaltas("tarde"); };
-  }
-  if (elCF && elCF.parentElement) {
-    elCF.parentElement.style.cursor = "pointer";
-    elCF.parentElement.onclick = function(e) {
-      if (e.target === elFM || (elFM && elFM.parentElement.contains(e.target))) return;
-      if (e.target === elFT || (elFT && elFT.parentElement.contains(e.target))) return;
-      window.abrirModalFaltas("");
-    };
-  }
+  document.querySelectorAll("button, a").forEach(function(b) {
+    var txt = (b.innerText || "").toLowerCase();
+    if (txt.indexOf("exportar") !== -1 && txt.indexOf("excel") !== -1) {
+      b.removeAttribute("href");
+      b.onclick = function(e) {
+        if (e) e.preventDefault();
+        window.exportarExcel();
+      };
+    }
+  });
 });
 </script>
 </body></html>';
@@ -1408,6 +1315,70 @@ window.addEventListener("DOMContentLoaded", function() {
       window.abrirModalFaltas("");
     };
   }
+});
+</script>
+<script>
+window.exportarExcel = function() {
+  var tbody = document.getElementById("tabla-asistencia") || document.querySelector("#sec-inicio table tbody");
+  if (!tbody) {
+    alert("No se encontró la tabla de asistencia.");
+    return;
+  }
+
+  var filas = Array.from(tbody.querySelectorAll("tr")).filter(function(tr) {
+    return tr.cells && tr.cells.length >= 7 && tr.style.display !== "none";
+  });
+
+  if (filas.length === 0) {
+    alert("No hay registros visibles en la tabla para exportar.");
+    return;
+  }
+
+  var filasHtml = filas.map(function(tr) {
+    var c = tr.cells;
+    return "<tr>" +
+      "<td>" + (c[0] ? c[0].innerText.trim() : "") + "</td>" +
+      "<td>" + (c[1] ? c[1].innerText.trim() : "") + "</td>" +
+      "<td>" + (c[2] ? c[2].innerText.trim() : "") + "</td>" +
+      "<td style=\"mso-number-format:'\\@';\">" + (c[3] ? c[3].innerText.trim() : "") + "</td>" +
+      "<td>" + (c[4] ? c[4].innerText.trim() : "") + "</td>" +
+      "<td>" + (c[5] ? c[5].innerText.trim() : "") + "</td>" +
+      "<td>" + (c[6] ? c[6].innerText.trim() : "") + "</td>" +
+    "</tr>";
+  }).join("");
+
+  var docExcel = "<html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:x='urn:schemas-microsoft-com:office:excel' xmlns='http://w3.org'>" +
+    "<head><meta charset='UTF-8'></head><body>" +
+    "<table border='1' style='border-collapse:collapse;font-family:Arial,sans-serif;font-size:12px;'>" +
+    "<thead><tr style='background-color:#0033CC;color:#FFFFFF;font-weight:bold;'>" +
+    "<th>Fecha</th><th>Hora Entrada</th><th>Hora Salida</th><th>Codigo</th><th>Apellidos y Nombres</th><th>Grado y Seccion</th><th>Estado</th>" +
+    "</tr></thead><tbody>" + filasHtml + "</tbody></table></body></html>";
+
+  var blob = new Blob(["\ufeff", docExcel], { type: "application/vnd.ms-excel;charset=utf-8;" });
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement("a");
+  a.href = url;
+  a.download = "Asistencia_IE7228_" + new Date().toISOString().slice(0, 10) + ".xls";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+};
+
+window.exportarExcelInicio = window.exportarExcel;
+window.descargarExcel = window.exportarExcel;
+
+window.addEventListener("DOMContentLoaded", function() {
+  document.querySelectorAll("button, a").forEach(function(b) {
+    var txt = (b.innerText || "").toLowerCase();
+    if (txt.indexOf("exportar") !== -1 && txt.indexOf("excel") !== -1) {
+      b.removeAttribute("href");
+      b.onclick = function(e) {
+        if (e) e.preventDefault();
+        window.exportarExcel();
+      };
+    }
+  });
 });
 </script>
 </body></html>
