@@ -139,7 +139,13 @@ def login(datos: LoginReq):
     return {"ok": True, "usuario": datos.usuario, "nombre": user["nombre_completo"], "rol": rol_app}
 
 @app.post("/api/usuarios")
-def crear_usuario(datos: NuevoUsuarioReq):
+def crear_usuario_api(datos: dict):
+    clave_nueva = (datos.get("clave") or "").strip()
+    if (len(clave_nueva) < 8 or
+        not re.search(r"[A-Z]", clave_nueva) or
+        not re.search(r"[a-z]", clave_nueva) or
+        not re.search(r"[^A-Za-z0-9]", clave_nueva)):
+        return {"ok": False, "mensaje": "La contraseña debe tener mínimo 8 caracteres, una mayúscula, una minúscula y un carácter especial."}
     if datos.solicitante != "MikeSanchez":
         return {"ok": False, "mensaje": "Solo el administrador puede crear usuarios."}
     conn = get_db()

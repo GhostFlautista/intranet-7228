@@ -101,7 +101,7 @@
       <form onsubmit="iniciarSesion(event)">
         <input type="text" id="usuario" placeholder="Usuario" required>
         <div class="pass-wrapper">
-          <input type="password" id="clave" placeholder="Contraseña" required>
+          <input type="password" id="clave" placeholder="Contraseña" required><div style="font-size:11px;color:#64748b;text-align:left;margin-top:4px;">Mín. 8 caracteres, 1 mayúscula, 1 minúscula y 1 símbolo.</div>
           <button type="button" id="btn-ojo" class="toggle-eye" onclick="alternarClave()">👁️‍🗨️</button>
         </div>
         <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:#334155;margin:4px 0 14px;cursor:pointer;">
@@ -191,7 +191,7 @@
 <form onsubmit="crearUsuario(event)">
 <input type="text" id="nuevo-nombre" placeholder="Nombre completo" required>
 <input type="text" id="nuevo-usuario" placeholder="Usuario" required>
-<input type="password" id="nuevo-clave" placeholder="Contraseña" required>
+<input type="password" id="nuevo-clave" placeholder="Contraseña" required><div style="font-size:11px;color:#64748b;margin:-8px 0 10px 0;">Requisito: mín. 8 caracteres, 1 mayúscula, 1 minúscula y 1 carácter especial.</div>
 <select id="nuevo-rol">
 <option value="Auxiliar">Auxiliar</option>
 <option value="Docente">Docente</option>
@@ -730,8 +730,22 @@ abrirPanelPrincipal(s.usuario, s.rol);
 } catch (e) {}
 }
 });
+function validarClaveSegura(clave) {
+  if (!clave || clave.length < 8) return "La contraseña debe tener mínimo 8 caracteres.";
+  if (!/[A-Z]/.test(clave)) return "La contraseña debe incluir al menos una letra MAYÚSCULA.";
+  if (!/[a-z]/.test(clave)) return "La contraseña debe incluir al menos una letra minúscula.";
+  if (!/[^A-Za-z0-9]/.test(clave)) return "La contraseña debe incluir al menos un carácter especial (ej: @, #, $, *, !).";
+  return "";
+}
 async function iniciarSesion(e) {
-e.preventDefault();
+  e.preventDefault();
+  var errBoxCheck = document.getElementById("error-login");
+  var pCheck = document.getElementById("clave").value.trim();
+  var errClave = validarClaveSegura(pCheck);
+  if (errClave) {
+    if (errBoxCheck) errBoxCheck.textContent = "⚠️ " + errClave;
+    return;
+  }
 var btn = e.target.querySelector("button[type='submit']");
 var errBox = document.getElementById("error-login");
 var u = document.getElementById("usuario").value.trim();
@@ -853,7 +867,13 @@ al.textContent = "Error al conectar: " + err.message;
 }
 }
 async function crearUsuario(e) {
-e.preventDefault();
+  e.preventDefault();
+  var nuevaClaveCheck = document.getElementById("nuevo-clave").value.trim();
+  var errNuevaClave = validarClaveSegura(nuevaClaveCheck);
+  if (errNuevaClave) {
+    alert("⚠️ " + errNuevaClave);
+    return;
+  }
 if (usuarioActual !== "MikeSanchez") {
 alert("Acceso denegado: Solo MikeSanchez tiene permisos CRUD.");
 return;
