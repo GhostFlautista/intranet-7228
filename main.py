@@ -59,7 +59,7 @@ iniciar_bd()
 def evaluar_turno_y_estado(hora_actual: time, turno: str) -> str:
     if turno == "Tarde":
         return "Puntual" if hora_actual <= time(13, 5, 59) else "Tardanza"
-    return "Puntual" if hora_actual <= time(8, 5, 59) else "Tardanza"
+    return "Puntual" if hora_actual <= time(7, 45, 59) else "Tardanza"
 
 class LoginReq(BaseModel):
     usuario: str
